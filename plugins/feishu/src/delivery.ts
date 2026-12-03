@@ -1,29 +1,24 @@
 import type { VarinDeferredEffectPart, VarinToolEffectReport } from '@varin/extension-sdk';
-import type { JsonObject } from '@varin/extension-contract';
-import { fileBytes, mediaBytes, type NativeReads } from '../../../shared/message-delivery.js';
-import { FeishuClient, FeishuError, messageNonce, type Destination } from './provider.js';
+import { fileBytes, mediaBytes, sendParts, type NativeReads } from '../../../shared/message-delivery.js';
+import { splitMessageText } from '../../../shared/text-parts.js';
+import { FeishuClient, messageNonce, type Destination } from './provider.js';
 
 type Message = { type: 'text' | 'file' | 'image'; content: Record<string, unknown> };
 
-function* splitText(text: string) {
-  // The 150 KB API limit applies to the serialized request, including the nested JSON string.
-  // Keep room for the message fields and variable routing identifiers.
-  const limit = 149_000;
-  let current = '', size = 0;
-  for (const character of text) {
-    const bytes = Buffer.byteLength(JSON.stringify(JSON.stringify(character).slice(1, -1))) - 2;
-    if (size + bytes > limit && current) { yield current; current = ''; size = 0; }
-    current += character;
-    size += bytes;
-  }
-  if (current) yield current;
+function quotedBytes(character: string) {
+  if (character === '"' || character === '\\') return 4;
+  if (/[\b\t\n\f\r]/.test(character)) return 3;
+  const code = character.codePointAt(0)!;
+  if (code < 32 || (code >= 0xd800 && code <= 0xdfff)) return 7;
+  return Buffer.byteLength(character);
 }
 
 async function* messages(parts: VarinDeferredEffectPart[], reads: NativeReads | undefined, client: FeishuClient, signal: AbortSignal): AsyncGenerator<Message> {
   const attached = new Set<string>();
   for (const part of parts) {
     if (part.kind === 'text') {
-      for (const text of splitText(part.text)) yield { type: 'text', content: { text } };
+      // Reserve room in the API's 150 KB JSON request for metadata and routing fields.
+      for (const text of splitMessageText(part.text, 149_000, quotedBytes)) yield { type: 'text', content: { text } };
     } else if (reads && part.kind === 'attachment') {
       const { ref, filename } = part.attachment;
       if (attached.has(ref)) continue;
@@ -45,27 +40,6 @@ async function* messages(parts: VarinDeferredEffectPart[], reads: NativeReads | 
 
 export async function deliver(client: FeishuClient, target: Destination, parts: VarinDeferredEffectPart[], operationId: string,
   signal: AbortSignal, reads?: NativeReads): Promise<VarinToolEffectReport> {
-  const messageIds: string[] = [];
-  let sending = false;
-  try {
-    await client.prepare(signal);
-    for await (const message of messages(parts, reads, client, signal)) {
-      signal.throwIfAborted();
-      sending = true;
-      const id = await client.send(target, message.type, message.content, messageNonce(operationId, messageIds.length), signal);
-      messageIds.push(id);
-      sending = false;
-    }
-    if (messageIds.length) return { status: 'applied', data: { messageIds, delivery: 'provider_accepted' } };
-    return { status: 'rejected', data: { messageIds, delivery: 'no_content' } };
-  } catch (error) {
-    const uncertain = sending && !(error instanceof FeishuError && error.rejected);
-    const data: JsonObject = { messageIds, delivery: uncertain ? 'outcome_unknown' : 'rejected', confirmedParts: messageIds.length };
-    if (error instanceof FeishuError) {
-      data.httpStatus = error.status;
-      if (error.code !== undefined) data.providerCode = error.code;
-    }
-    // Preserve both a confirmed prefix and uncertainty about the next message.
-    return { status: messageIds.length ? 'partial' : uncertain ? 'unknown' : 'rejected', data };
-  }
+  return sendParts(messages(parts, reads, client, signal), message => message,
+    (message, index) => client.send(target, message.type, message.content, messageNonce(operationId, index), signal), signal);
 }

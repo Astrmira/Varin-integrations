@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { readJson, record, string } from '../../../shared/host.js';
 import { ProviderFailure, type Message } from '../../../shared/message-delivery.js';
+import { rejectedHttpStatus, retryDelay } from '../../../shared/provider-error.js';
 
 const origin = 'https://api.telegram.org';
 const longPollSeconds = 35;
@@ -44,7 +45,8 @@ export class TelegramClient {
         : code === 403 ? 'Telegram does not allow this bot to send to that chat.'
         : code === 429 ? 'Telegram asked the bot to slow down.'
         : 'Telegram rejected the request. Verify the destination, the original message, and the bot permissions.';
-      throw new ProviderFailure(message, response.status, code, code < 500, typeof retry === 'number' && retry > 0 ? retry * 1000 : undefined);
+      throw new ProviderFailure(message, response.status, code, rejectedHttpStatus(response.status) || response.ok && rejectedHttpStatus(code),
+        typeof retry === 'number' ? retryDelay(retry) : retryDelay(response.headers.get('retry-after')));
     }
     if (envelope.ok !== true) throw new Error('Telegram did not return a valid receipt.');
     return envelope.result;

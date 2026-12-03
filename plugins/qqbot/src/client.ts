@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import type { VarinEventReceiveRequest } from '@varin/extension-contract';
 import type { VarinEventFile, VarinIncomingEvent } from '@varin/extension-sdk';
 import { record, safeFilename, string } from '../../../shared/host.js';
-import { ProviderFailure, type Message } from '../../../shared/message-delivery.js';
-import type { AppConnection, BotClient, EventSink } from '../../../shared/enterprise-host.js';
+import { prepareDispatch, ProviderFailure, type Message } from '../../../shared/message-delivery.js';
+import { tokenExpiresAt } from '../../../shared/provider-error.js';
+import type { AppConnection, BotClient } from '../../../shared/bot-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { apiJson, attachmentUrl, collectFiles, downloadFile, eventFile, fields, jsonBody, providerTime, SocketClosed, trustedUrl, withSocket } from '../../../shared/provider-network.js';
 
 const api = 'https://api.sgroup.qq.com';
@@ -63,20 +65,20 @@ export async function qqEvent(type: unknown, body: Record<string, unknown>, conn
 
 export class QQClient implements BotClient {
   #token?: { access: string; expires: number };
-  constructor(readonly app: AppConnection, private readonly fetcher: typeof fetch = fetch) {}
+  constructor(readonly app: AppConnection & { channelMode?: 'guild' }, private readonly fetcher: typeof fetch = fetch) {}
 
   async #access(signal: AbortSignal) {
     if (this.#token && this.#token.expires > Date.now()) return this.#token.access;
     const response = await this.fetcher('https://bots.qq.com/app/getAppAccessToken',
       { ...jsonBody({ appId: this.app.appId, clientSecret: this.app.secret }), signal });
     const body = await apiJson('QQ Bot', response);
-    const access = string(body.access_token, 'QQ Bot access token'), expirySeconds = Number(body.expires_in);
-    this.#token = { access, expires: Date.now() + (Number.isFinite(expirySeconds) && expirySeconds > 0 ? expirySeconds * 1000 : 0) };
+    const access = string(body.access_token, 'QQ Bot access token');
+    this.#token = { access, expires: tokenExpiresAt(body.expires_in) };
     return access;
   }
 
-  async #call(endpoint: string, body: Record<string, unknown> | FormData | undefined, signal: AbortSignal) {
-    const headers = { Authorization: 'QQBot ' + await this.#access(signal) };
+  async #call(endpoint: string, body: Record<string, unknown> | FormData | undefined, signal: AbortSignal, token?: string) {
+    const headers = { Authorization: 'QQBot ' + (token ?? await this.#access(signal)) };
     const request = body instanceof FormData ? { method: 'POST', headers, body, redirect: 'error' as const }
       : body ? jsonBody(body, headers) : { headers, redirect: 'error' as const };
     const response = await this.fetcher(api + endpoint, { ...request, signal });
@@ -201,7 +203,8 @@ export class QQClient implements BotClient {
       send: async (part: Record<string, unknown>, operation: string, index: number, signal: AbortSignal) => {
         const seq = createHash('sha256').update(JSON.stringify([operation, index])).digest().readUInt16BE();
         const reply = messageId ? { msg_id: messageId, ...(!channel && { msg_seq: seq }) } : {};
-        const result = await this.#call(base + '/messages', part.form instanceof FormData ? part.form : { ...reply, ...part }, signal);
+        const token = await prepareDispatch(() => this.#access(signal));
+        const result = await this.#call(base + '/messages', part.form instanceof FormData ? part.form : { ...reply, ...part }, signal, token);
         return string(result.id, 'QQ delivery receipt');
       },
     };

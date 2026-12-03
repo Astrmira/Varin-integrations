@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { readJson, record, string } from '../../../shared/host.js';
 import { ProviderFailure, type Message } from '../../../shared/message-delivery.js';
+import { rejectedHttpStatus } from '../../../shared/provider-error.js';
 
 const home = 'https://ilinkai.weixin.qq.com';
 const cdn = 'https://novac2c.cdn.weixin.qq.com/c2c';
@@ -31,7 +32,7 @@ function check(status: number, value: Record<string, unknown>) {
     const message = code === -14 || status === 401 ? 'WeChat ended the bot session. Pair it again in Connections.'
       : status >= 500 ? 'WeChat is temporarily unavailable.'
       : 'WeChat declined the request. For a reply, ask the paired account to send a new message. The result is in Varin.';
-    throw new WeChatError(message, status, code, status < 500);
+    throw new WeChatError(message, status, code, rejectedHttpStatus(status) || status < 400 && code !== undefined);
   }
 }
 

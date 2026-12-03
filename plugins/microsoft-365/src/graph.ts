@@ -1,18 +1,18 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
-import type { EventSink } from '../../../shared/enterprise-host.js';
+import { watchDelta, type EventSink } from '../../../shared/event-source.js';
 import { fields } from '../../../shared/provider-network.js';
 import { readJson, string } from '../../../shared/host.js';
+import { prepareDispatch, ProviderFailure } from '../../../shared/provider-error.js';
 import type { Token } from './oauth.js';
 
 const origin = 'https://graph.microsoft.com';
 const base = origin + '/v1.0';
 export const rows = (raw: unknown) => Array.isArray(raw) ? raw.map(fields) : [];
 export const encode = encodeURIComponent;
-export class GraphError extends Error {
-  constructor(readonly status: number, readonly code?: string) {
+export class GraphError extends ProviderFailure {
+  constructor(status: number, code?: string) {
     super(status === 412 ? 'This item changed. Read its current version before editing.' :
-      'Microsoft Graph declined the operation (HTTP ' + status + '). Check the account’s permissions and item access.');
+      'Microsoft Graph request failed (HTTP ' + status + '). Check the account’s permissions and item access.', status, code);
   }
 }
 
@@ -24,7 +24,7 @@ export class Graph {
     const url = new URL(path.startsWith('/') ? base + path : path);
     if (url.origin !== origin || !url.pathname.startsWith('/v1.0/') || url.username || url.password || url.hash)
       throw new Error('Microsoft Graph returned an invalid continuation address.');
-    if (!this.#token || this.#token.expiresAt && this.#token.expiresAt - Date.now() < 60_000) this.#token = await this.access();
+    if (!this.#token || this.#token.expiresAt && this.#token.expiresAt - Date.now() < 60_000) this.#token = await prepareDispatch(this.access);
     const response = await this.fetcher(url, { method, redirect: 'error', signal, headers: {
       Authorization: 'Bearer ' + this.#token.accessToken, Prefer: 'IdType="ImmutableId", outlook.body-content-type="text", outlook.timezone="UTC"',
       ...(body && { 'Content-Type': 'application/json' }), ...headers,
@@ -48,38 +48,36 @@ export class Graph {
     }
   }
 
-  async watch(path: string, initial: string | null, owner: EventSink, signal: AbortSignal,
+  async watch(path: string | (() => string), initial: string | null, owner: EventSink, signal: AbortSignal,
     toEvent: (item: Record<string, unknown>, baseline: number | undefined) => Promise<VarinIncomingEvent | undefined>) {
-    type Checkpoint = { next: string; from?: number };
-    let cursor = initial;
-    let state: Checkpoint = initial ? JSON.parse(initial) as Checkpoint : { next: path, from: Date.now() };
-    let ready = false;
-    while (!signal.aborted) {
+    type Checkpoint = { next: string; from?: number; window?: string; lastPoll?: number };
+    const start = (from: number): Checkpoint & { from: number } => {
+      if (typeof path === 'string') return { next: path, from };
+      const window = path();
+      return { next: window, from, window };
+    };
+    return watchDelta<Checkpoint>(initial, () => start(Date.now()), owner, signal, async (state, cycleStarted) => {
       const from = state.from;
-      let page;
+      let page: Record<string, unknown>;
       try { page = await this.get(state.next, signal); }
       catch (error) {
-        if (!(error instanceof GraphError) || error.status !== 410 || state.next === path) throw error;
-        const from = Date.now();
-        state = { next: path, from };
-        cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: JSON.stringify(state), coverage: { kind: 'from', fromMs: from }, events: [] })).cursor;
-        ready = true;
-        continue;
+        if (!(error instanceof GraphError) || error.status !== 410 || state.next === (state.window ?? path)) throw error;
+        return { reset: start(Date.now()) };
       }
       const continuation = typeof page['@odata.nextLink'] === 'string' ? page['@odata.nextLink'] : undefined;
       const next = continuation ?? string(page['@odata.deltaLink'], 'Microsoft Graph delta link');
-      for (const item of rows(page.value)) {
-        const event = await toEvent(item, from);
-        if (event) cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: cursor, events: [event] })).cursor;
+      async function* events() {
+        for (const item of rows(page.value)) {
+          const event = await toEvent(item, from);
+          if (event) yield event;
+        }
       }
-      state = { next, ...(from !== undefined && continuation !== undefined && { from }) };
-      const checkpoint = JSON.stringify(state);
-      if (!ready || cursor !== checkpoint) {
-        cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: checkpoint,
-          ...(!ready && from !== undefined && { coverage: { kind: 'from', fromMs: from } }), events: [] })).cursor;
-        ready = true;
-      }
-      if (!continuation) await delay(30_000, undefined, { signal });
-    }
+      return { checkpoint: { next, window: state.window, lastPoll: state.window ? continuation ? state.lastPoll : cycleStarted : undefined,
+        ...(from !== undefined && continuation && { from }) },
+        events: events(), more: !!continuation };
+    }, typeof path === 'function' ? (state, previous, since) => {
+      const next = start(previous.lastPoll ?? since);
+      if (next.window !== state.window) return next;
+    } : undefined);
   }
 }

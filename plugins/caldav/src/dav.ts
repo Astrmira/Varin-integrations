@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { fields } from '../../../shared/provider-network.js';
 import { serviceBase } from '../../../shared/bot-configuration.js';
 import { string } from '../../../shared/host.js';
+import { ProviderFailure } from '../../../shared/provider-error.js';
 
 export type Config = { base: string; user: string; password: string; home?: string; calendar?: string };
 const xml = new XMLParser({ removeNSPrefix: true, parseTagValue: false, trimValues: false });
@@ -23,9 +24,9 @@ function parse(source: string) {
   return fields(xml.parse(source));
 }
 
-export class DavError extends Error {
-  constructor(readonly status: number, readonly invalidToken = false) {
-    super(status === 412 ? 'The calendar event changed on the server. Read it again before editing.' : 'CalDAV request was rejected (HTTP ' + status + ').');
+export class DavError extends ProviderFailure {
+  constructor(status: number, readonly invalidToken = false) {
+    super(status === 412 ? 'The calendar event changed on the server. Read it again before editing.' : 'CalDAV request failed (HTTP ' + status + ').', status);
   }
 }
 

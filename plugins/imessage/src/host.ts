@@ -1,5 +1,5 @@
 import manifest from '../varin.extension.json' with { type: 'json' };
-import { configuredBotHost } from '../../../shared/enterprise-host.js';
+import { configuredBotHost } from '../../../shared/bot-host.js';
 import { connectionKey, serviceBase } from '../../../shared/bot-configuration.js';
 import { string } from '../../../shared/host.js';
 import { IMessageClient } from './client.js';

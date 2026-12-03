@@ -1,7 +1,7 @@
 import manifest from '../varin.extension.json' with { type: 'json' };
-import { enterpriseSettings } from '../../../shared/enterprise-surface.js';
+import { connectionSettings } from '../../../shared/connection-settings.js';
 
-export default enterpriseSettings(manifest.id, manifest.contributions, {
+export default connectionSettings(manifest.id, manifest.contributions, {
   title: ["Matrix","Matrix"],
   guide: 'https://spec.matrix.org/latest/client-server-api/',
   description: [

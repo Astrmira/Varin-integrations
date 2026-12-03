@@ -4,7 +4,7 @@
   "displayName": "Notion",
   "version": "0.1.0",
   "engines": {
-    "varin": ">=0.9.58 <0.10.0"
+    "varin": ">=0.9.59 <0.10.0"
   },
   "metadata": {
     "description": "Read the selected Notion page and its descendants. Append reviewed results as Markdown.",
@@ -62,6 +62,10 @@
               "outputSchema": true
             },
             "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "remove": {
               "inputSchema": true,
               "outputSchema": true
             }

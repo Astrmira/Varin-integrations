@@ -3,13 +3,13 @@ import type { VarinEventReceiveRequest } from '@varin/extension-contract';
 import type { VarinEventFile, VarinIncomingEvent } from '@varin/extension-sdk';
 import { record, string } from '../../../shared/host.js';
 import { ProviderFailure, type Message } from '../../../shared/message-delivery.js';
-import type { AppConnection, BotClient, EventSink } from '../../../shared/enterprise-host.js';
+import type { AppConnection, BotClient } from '../../../shared/bot-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { attachmentUrl, collectFiles, downloadFile, eventFile, fields, providerTime, withSocket, type SocketSession } from '../../../shared/provider-network.js';
 
 const gateway = new URL('wss://openws.work.weixin.qq.com');
 const active = new Map<string, Promise<WeComLink>>();
-const displaced = new Set<string>();
-const busy = () => new ProviderFailure('WeCom disconnected this Host because another receiver connected. Stop that receiver and check this connection again.', 409);
+const busy = () => new ProviderFailure('This WeCom bot already has a receiver. The watch will retry. Stop the other receiver if it remains connected.', 409);
 
 type Pending = (frame: Record<string, unknown>) => void;
 class WeComLink {
@@ -103,8 +103,10 @@ export async function wecomEvent(raw: Record<string, unknown>, appId: string, co
 }
 
 export class WeComClient implements BotClient {
-  constructor(readonly app: AppConnection) {}
-  get identity() { return createHash('sha256').update(JSON.stringify([this.app.appId, this.app.secret])).digest('hex'); }
+  readonly identity: string;
+  constructor(readonly app: AppConnection) {
+    this.identity = createHash('sha256').update(JSON.stringify([app.appId, app.secret])).digest('hex');
+  }
 
   async #connect(signal: AbortSignal, ready: (link: WeComLink) => Promise<void>, message?: (body: Record<string, unknown>, signal: AbortSignal) => Promise<void>) {
     let link: WeComLink, heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -115,7 +117,6 @@ export class WeComClient implements BotClient {
           processing = processing.then(async () => { await authenticating; session.signal.throwIfAborted(); await message(record(frame.body), session.signal); })
             .catch(error => session.close(error));
         } else if (frame.cmd === 'aibot_event_callback' && fields(fields(frame.body).event).eventtype === 'disconnected_event') {
-          displaced.add(this.identity);
           session.close(busy());
         } else link.accept(frame);
       }, session => {
@@ -137,13 +138,12 @@ export class WeComClient implements BotClient {
   async verify(signal: AbortSignal) {
     const ongoing = active.get(this.identity);
     if (ongoing) { (await ongoing).session.signal.throwIfAborted(); return; }
-    displaced.delete(this.identity);
     await this.#connect(signal, async link => link.session.close());
   }
 
   async receive(request: VarinEventReceiveRequest, receiver: EventSink, signal: AbortSignal) {
     const id = this.identity;
-    if (displaced.has(id) || active.has(id)) throw busy();
+    if (active.has(id)) throw busy();
     const ready = Promise.withResolvers<WeComLink>();
     void ready.promise.catch(() => {});
     active.set(id, ready.promise);

@@ -1,5 +1,5 @@
 import { defineSettingsPageMount, defineSurfaceExtension } from '@varin/extension-sdk';
-import { announce, button, element, external, hostClient, label, panel, text, trigger, type ConnectionView } from '../../../shared/surface.js';
+import { announce, button, element, external, hostClient, label, panel, removeConnectionButton, text, trigger, type ConnectionView } from '../../../shared/surface.js';
 import manifest from '../varin.extension.json' with { type: 'json' };
 import type { VarinExtensionStaticContribution } from '@varin/extension-contract';
 import '../../../shared/settings.css';
@@ -42,7 +42,11 @@ export default defineSurfaceExtension(context => {
         const heading = element('div', undefined, 'vi-row');
         heading.append(element('strong', connection.displayName), element('span', connection.connected ? text('Connected', '已连接') : text('Disconnected', '已断开'), 'vi-muted'));
         row.append(heading);
-        if (!connection.connected) { connections.append(row); continue; }
+        if (!connection.connected) {
+          row.append(removeConnectionButton(mount.signal, status, () => host('remove', connection.connectionId), refresh));
+          connections.append(row);
+          continue;
+        }
         const actions = element('div', undefined, 'vi-row');
         const chats = element('div', undefined, 'vi-chats');
         const test = button(text('Test connection', '测试连接'), () => trigger(mount.signal, status, test, async () => {

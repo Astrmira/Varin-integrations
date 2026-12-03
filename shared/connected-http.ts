@@ -2,16 +2,16 @@ import { createHash } from 'node:crypto';
 import type { JsonObject } from '@varin/extension-contract';
 import type { VarinToolEffectReport } from '@varin/extension-sdk';
 import { fields } from './provider-network.js';
+import { dispatchPreparationCause, ProviderFailure, retryDelay } from './provider-error.js';
 
 export const objects = (value: unknown) => Array.isArray(value) ? value.map(fields) : [];
-export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+export const digest = (value: unknown) => sha256(JSON.stringify(value));
 
-export class HttpFailure extends Error {
-  constructor(readonly provider: string, readonly status: number, readonly code?: string, readonly retryAt?: number) {
-    super(provider + ' returned HTTP ' + status + (code ? ' (' + code + ')' : '') + '.');
+export class HttpFailure extends ProviderFailure {
+  constructor(readonly provider: string, status: number, code?: string, readonly retryAt?: number) {
+    super(provider + ' returned HTTP ' + status + (code ? ' (' + code + ')' : '') + '.', status, code);
   }
-
-  get rejected() { return this.status >= 400 && this.status < 500 && this.status !== 408; }
 }
 
 type Request = { method?: string; body?: Record<string, unknown> | URLSearchParams; headers?: Record<string, string> };
@@ -35,9 +35,9 @@ export class ConnectedHttp {
       const error = fields(await response.json().catch(() => ({})));
       const rawCode = fields(error.error).code ?? error.code ?? error.error_tag;
       const code = typeof rawCode === 'string' && /^[\w-]+$/.test(rawCode) ? rawCode : undefined;
-      const retry = response.headers.get('retry-after');
+      const retry = retryDelay(response.headers.get('retry-after'));
       const rateReset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
-      const retryAt = retry ? /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry)
+      const retryAt = retry !== undefined ? Date.now() + retry
         : response.headers.get('x-ratelimit-remaining') === '0' ? rateReset : undefined;
       throw new HttpFailure(this.provider, response.status, code, retryAt);
     }
@@ -54,7 +54,9 @@ export class ConnectedHttp {
 export async function providerEffect(run: () => Promise<JsonObject>, failureMessage: string): Promise<VarinToolEffectReport> {
   try { return { status: 'applied', data: await run() }; }
   catch (error) {
-    if (error instanceof HttpFailure && error.rejected) return { status: 'rejected', data: { message: error.message, status: error.status } };
+    if (error instanceof ProviderFailure && error.rejected) return { status: 'rejected', data: { message: error.message, status: error.status } };
+    const cause = dispatchPreparationCause(error);
+    if (cause !== undefined) return { status: 'rejected', data: { message: cause instanceof Error ? cause.message : failureMessage } };
     return { status: 'unknown', data: { message: failureMessage } };
   }
 }

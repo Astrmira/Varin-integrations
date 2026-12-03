@@ -13,6 +13,7 @@
   "scripts": {
     "link:varin": "node scripts/link-varin.mjs",
     "build": "node scripts/plugins.mjs build",
+    "sync-manifests": "node scripts/plugins.mjs sync-manifests",
     "check": "node scripts/plugins.mjs check && tsc --noEmit",
     "test": "node --import tsx --test \"plugins/**/*.test.ts\" \"tests/*.test.mjs\"",
     "test:browser": "node tests/browser.mjs",

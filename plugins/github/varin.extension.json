@@ -4,7 +4,7 @@
   "displayName": "GitHub",
   "version": "0.1.1",
   "engines": {
-    "varin": ">=0.9.58 <0.10.0"
+    "varin": ">=0.9.59 <0.10.0"
   },
   "metadata": {
     "description": "Read a selected repository and watch issues and pull requests. Create issues and return results to the original discussion.",
@@ -63,6 +63,10 @@
               "outputSchema": true
             },
             "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "remove": {
               "inputSchema": true,
               "outputSchema": true
             },

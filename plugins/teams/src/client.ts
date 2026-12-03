@@ -2,8 +2,9 @@ import { createPublicKey, verify as verifySignature } from 'node:crypto';
 import type { VarinEventReceiveRequest } from '@varin/extension-contract';
 import type { VarinEventFile, VarinIncomingEvent } from '@varin/extension-sdk';
 import { record, string } from '../../../shared/host.js';
-import { type BotClient, type EventSink } from '../../../shared/enterprise-host.js';
-import { type Message, ProviderFailure } from '../../../shared/message-delivery.js';
+import { type BotClient } from '../../../shared/bot-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
+import { type Message, prepareDispatch, ProviderFailure } from '../../../shared/message-delivery.js';
 import { apiJson, attachmentUrl, collectFiles, eventFile, fields, jsonBody, providerTime, responseFilename, trustedUrl } from '../../../shared/provider-network.js';
 import { runWebhook, WebhookError, webhookJson } from '../../../shared/webhook.js';
 
@@ -184,7 +185,7 @@ export class TeamsClient implements BotClient {
         return { text: '[' + markdownLabel(part.filename) + '](<' + url.href + '>)', textFormat: 'markdown' };
       },
       send: async (part: Record<string, unknown>, _operation: string, _index: number, signal: AbortSignal) => {
-        const token = await this.#token(connector, signal);
+        const token = await prepareDispatch(() => this.#token(connector, signal));
         const result = await apiJson('Teams', await this.fetcher(endpoint, { ...jsonBody({ ...part, type: 'message', from: { id: botId },
           conversation: { id: chatId }, ...(replyToId && { replyToId }) }, { Authorization: 'Bearer ' + token }), signal }));
         return string(result.id, 'Teams message receipt');

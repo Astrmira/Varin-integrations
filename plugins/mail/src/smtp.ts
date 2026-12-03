@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../../../shared/connected-http.js';
 import { createTransport, type SendMailOptions } from 'nodemailer';
 import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import type { VarinToolEffectReport, VarinDeferredEffectPart } from '@varin/extension-sdk';
@@ -56,7 +56,7 @@ export async function makeMail(config: MailConfig, raw: unknown, parts: VarinDef
   }
   to = [...new Set(to)];
   if (!to.length) throw new Error('The message has no recipient.');
-  const messageId = '<' + createHash('sha256').update(operation).digest('hex') + '@' + config.from.split('@').at(-1) + '>';
+  const messageId = '<' + sha256(operation) + '@' + config.from.split('@').at(-1) + '>';
   const rows: string[] = [], attachments: NonNullable<SendMailOptions['attachments']> = [];
   for await (const part of messageParts(parts, Infinity, signal, reads)) {
     if ('text' in part) rows.push(part.text);

@@ -1,15 +1,14 @@
 import ICAL from 'ical.js';
-import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
 import type { JsonObject } from '@varin/extension-contract';
-import type { EventSink } from '../../../shared/enterprise-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { calendarRange } from '../../../shared/calendar-time.js';
+import { sha256 } from '../../../shared/connected-http.js';
 import { record, string } from '../../../shared/host.js';
 import { Dav, DavError, document, escapeXml } from './dav.js';
 
 type CalendarRange = ReturnType<typeof calendarRange>;
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const stamp = (date: Date) => date.toISOString().replace(/[-:]|\.\d{3}/g, '');
 const iCalTime = (time: CalendarRange['from']) => time.allDay ? ICAL.Time.fromDateString(time.value) : ICAL.Time.fromJSDate(time.date, true);
 const properties = (source: string) => new ICAL.Component(ICAL.parse(source));
@@ -71,7 +70,7 @@ export class Calendar extends Dav {
     component.updatePropertyWithValue('prodid', '-//Varin//CalDAV//EN');
     component.updatePropertyWithValue('version', '2.0');
     const event = new ICAL.Event(new ICAL.Component('vevent'));
-    event.uid = hash(operation) + '@varin';
+    event.uid = sha256(operation) + '@varin';
     event.component.updatePropertyWithValue('sequence', 0);
     patchEvent(event, changes, true);
     component.addSubcomponent(event.component);
@@ -140,10 +139,10 @@ export class Calendar extends Dav {
   }
 
   async #changed(calendar: string, url: string, status: string, token: string, signal: AbortSignal): Promise<VarinIncomingEvent | undefined> {
-    const objectId = hash(url);
+    const objectId = sha256(url);
     if (/\s404\b/.test(status)) {
       const attributes = { calendar, change: 'deleted' };
-      return { eventId: hash(url + '\n' + token + '\ndeleted'), objectId, occurredAtMs: 0, attributes,
+      return { eventId: sha256(url + '\n' + token + '\ndeleted'), objectId, occurredAtMs: 0, attributes,
         content: { data: { ...attributes, event: url }, parts: [{ kind: 'text', text: 'Calendar event deleted.' }] } };
     }
     const viewed = await this.request(url, 'GET', signal).catch(error => {
@@ -159,7 +158,7 @@ export class Calendar extends Dav {
     const last = properties(source).getFirstSubcomponent('vevent');
     const modified = last?.getFirstPropertyValue('last-modified') ?? last?.getFirstPropertyValue('dtstamp');
     const attributes = { calendar, change: 'upsert' };
-    return { eventId: hash(url + '\n' + (etag || source)), objectId, occurredAtMs: modified instanceof ICAL.Time ? modified.toJSDate().getTime() : 0,
+    return { eventId: sha256(url + '\n' + (etag || source)), objectId, occurredAtMs: modified instanceof ICAL.Time ? modified.toJSDate().getTime() : 0,
       attributes, content: { data: { ...attributes, event: url, events }, parts: [{ kind: 'text', text: 'Calendar event changed: ' + events[0]!.title }] } };
   }
 }

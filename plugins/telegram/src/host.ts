@@ -1,7 +1,7 @@
 import { parseVarinExtensionManifest, type VarinEventReceiveRequest } from '@varin/extension-contract';
 import { credentials, defineHostExtension, eventReceiver, type VarinHostServiceInvocationContext } from '@varin/extension-sdk';
 import source from '../varin.extension.json' with { type: 'json' };
-import { connectionDocument, record, service, string, writeConnection } from '../../../shared/host.js';
+import { disconnectConnection, record, removeConnection, saveKeyConnection, service, string } from '../../../shared/host.js';
 import { messageParts, sendParts } from '../../../shared/message-delivery.js';
 import { messagingTools } from '../../../shared/messaging-host.js';
 import { destination, TelegramClient } from './provider.js';
@@ -31,8 +31,7 @@ export default defineHostExtension(context => {
       if (!/^\d+:[A-Za-z0-9_-]+$/.test(token)) throw new Error('Paste the bot token issued by Telegram’s BotFather.');
       const me = await new TelegramClient(token).verify(call.signal);
       const connectionId = `bot:${me.id}`, displayName = `@${me.username}`;
-      await writeConnection(await connectionDocument(context, call.capabilities), connectionId, { displayName });
-      await credentials(call.capabilities, connectionId).put(token);
+      await saveKeyConnection(context, call.capabilities, connectionId, { displayName }, token);
       return { connectionId, displayName, connected: true };
     },
     test: async ([raw], call) => (await client(call, string(raw, 'Connection'))).verify(call.signal),
@@ -40,10 +39,8 @@ export default defineHostExtension(context => {
       const args = record(raw);
       return (await client(call, string(args.connectionId, 'Connection'))).chat(args.chatId, call.signal);
     },
-    disconnect: async ([raw], call) => {
-      await credentials(call.capabilities, string(raw, 'Connection')).remove();
-      return null;
-    },
+    disconnect: ([id], call) => disconnectConnection(context, call.capabilities, id),
+    remove: ([id], call) => removeConnection(context, call.capabilities, id),
     receive: async ([raw], call) => {
       const request = raw as unknown as VarinEventReceiveRequest;
       const receiver = eventReceiver(call.capabilities);

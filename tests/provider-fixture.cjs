@@ -9,6 +9,17 @@ const officeProvider = require('./office-provider-fixture.cjs');
 const workProvider = require('./work-provider-fixture.cjs').provider;
 const mcpProvider = require('./mcp-provider-fixture.cjs');
 const realFetch = globalThis.fetch;
+if (process.env.INTEGRATIONS_TEST_HOST_VERSION) {
+  const fs = require('node:fs');
+  const { resolve } = require('node:path');
+  const metadata = resolve(process.env.INTEGRATIONS_TEST_VARIN_SOURCE, 'packages/web/package.json');
+  const read = fs.readFileSync;
+  fs.readFileSync = (file, options) => {
+    const content = read(file, options);
+    if (typeof file !== 'string' || resolve(file) !== metadata || typeof content !== 'string') return content;
+    return JSON.stringify({ ...JSON.parse(content), version: process.env.INTEGRATIONS_TEST_HOST_VERSION });
+  };
+}
 if (process.env.INTEGRATIONS_TEST_MCP) {
   // The MCP owner uses Undici directly through the transport policy.
   const undici = createRequire(join(process.env.INTEGRATIONS_TEST_VARIN_SOURCE, 'packages/web/package.json'))('undici');

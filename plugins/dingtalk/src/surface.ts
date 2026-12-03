@@ -1,7 +1,7 @@
-import { enterpriseSettings } from '../../../shared/enterprise-surface.js';
+import { connectionSettings } from '../../../shared/connection-settings.js';
 import manifest from '../varin.extension.json' with { type: 'json' };
 
-export default enterpriseSettings(manifest.id, manifest.contributions, {
+export default connectionSettings(manifest.id, manifest.contributions, {
   title: ['DingTalk', '钉钉'], appLabel: 'Client ID', secretLabel: 'Client Secret',
   guide: 'https://github.com/open-dingtalk/dingtalk-stream-sdk-nodejs',
   description: ['Connect an enterprise bot with Stream mode enabled. Select DingTalk messages in your Bot’s Schedules & Watches.',

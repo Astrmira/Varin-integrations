@@ -50,5 +50,6 @@ export default defineHostExtension(context => {
     },
     test: async ([id], call) => { const selected = await client(call, id); await selected.meta(selected.config.root, call.signal); return null; },
     disconnect: ([id], call) => accounts.disconnect(call, id),
+    remove: ([id], call) => accounts.remove(call, id),
   });
 });

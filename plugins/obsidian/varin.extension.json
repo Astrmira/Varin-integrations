@@ -3,7 +3,7 @@
   "id": "astrmira.obsidian",
   "displayName": "Obsidian",
   "version": "0.1.0",
-  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "engines": {"varin":">=0.9.59 <0.10.0"},
   "metadata": {"description":"Read and create notes in the selected Varin project, with links back to Obsidian."},
   "entrypoints": {
     "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},

@@ -1,7 +1,7 @@
-import { enterpriseSettings } from '../../../shared/enterprise-surface.js';
+import { connectionSettings } from '../../../shared/connection-settings.js';
 import manifest from '../varin.extension.json' with { type: 'json' };
 
-export default enterpriseSettings(manifest.id, manifest.contributions, {
+export default connectionSettings(manifest.id, manifest.contributions, {
   title: ['Notion', 'Notion'],
   description: ['Share a project page with your Notion integration. Varin can read the page and its descendants, and append results.',
     '把项目页面共享给你的 Notion 集成。Varin 可以读取这个页面及其子页面，也可以追加任务结果。'],

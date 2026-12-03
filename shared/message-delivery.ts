@@ -1,5 +1,8 @@
 import type { JsonObject } from '@varin/extension-contract';
 import type { VarinDeferredAttachmentPage, VarinDeferredEffectPart, VarinDeferredMediaChunk, VarinToolEffectReport } from '@varin/extension-sdk';
+import { splitMessageText } from './text-parts.js';
+import { dispatchPreparationCause, ProviderFailure } from './provider-error.js';
+export { prepareDispatch, ProviderFailure } from './provider-error.js';
 
 export type NativeReads = {
   readAttachment(ref: string, offset?: number): Promise<VarinDeferredAttachmentPage>;
@@ -38,14 +41,7 @@ export async function* messageParts(parts: readonly VarinDeferredEffectPart[], l
   const attached = new Set<string>();
   for (const part of parts) {
     if (part.kind === 'text') {
-      let text = '', size = 0;
-      for (const character of part.text) {
-        const width = measure(character);
-        if (size + width > limit) { yield { text }; text = ''; size = 0; }
-        text += character;
-        size += width;
-      }
-      if (text) yield { text };
+      for (const text of splitMessageText(part.text, limit, measure)) yield { text };
     } else if (reads && part.kind === 'attachment' && !attached.has(part.attachment.ref)) {
       const { ref, filename, mimeType } = part.attachment;
       attached.add(ref);
@@ -59,12 +55,7 @@ export async function* messageParts(parts: readonly VarinDeferredEffectPart[], l
   }
 }
 
-export class ProviderFailure extends Error {
-  constructor(message: string, readonly status: number, readonly code?: number | string,
-    readonly rejected = status >= 400 && status < 500, readonly retryAfter?: number) { super(message); }
-}
-
-export async function sendParts<T>(parts: AsyncIterable<Message>, prepare: (part: Message) => Promise<T>,
+export async function sendParts<P, T>(parts: AsyncIterable<P>, prepare: (part: P) => T | Promise<T>,
   send: (part: T, index: number) => Promise<string>, signal: AbortSignal): Promise<VarinToolEffectReport> {
   const messageIds: string[] = [];
   let sending = false;
@@ -79,8 +70,10 @@ export async function sendParts<T>(parts: AsyncIterable<Message>, prepare: (part
     return messageIds.length ? { status: 'applied', data: { delivery: 'provider_accepted', messageIds } }
       : { status: 'rejected', data: { delivery: 'no_content' } };
   } catch (error) {
-    const failure = error instanceof ProviderFailure ? error : undefined;
-    const uncertain = sending && !failure?.rejected;
+    const preparation = dispatchPreparationCause(error);
+    const cause = preparation ?? error;
+    const failure = cause instanceof ProviderFailure ? cause : undefined;
+    const uncertain = sending && preparation === undefined && !failure?.rejected;
     const data: JsonObject = { delivery: uncertain ? 'outcome_unknown' : 'rejected', messageIds, confirmedParts: messageIds.length };
     if (failure) {
       data.message = failure.message;

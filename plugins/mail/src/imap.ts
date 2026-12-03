@@ -4,7 +4,7 @@ import { convert } from 'html-to-text';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
-import type { EventSink } from '../../../shared/enterprise-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { eventFile } from '../../../shared/provider-network.js';
 import { record, string } from '../../../shared/host.js';
 import type { Endpoint, MailConfig } from './config.js';

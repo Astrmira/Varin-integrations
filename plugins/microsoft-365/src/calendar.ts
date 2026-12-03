@@ -1,14 +1,21 @@
-import { createHash } from 'node:crypto';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
 import type { JsonObject } from '@varin/extension-contract';
 import { calendarRange } from '../../../shared/calendar-time.js';
+import { digest, sha256 } from '../../../shared/connected-http.js';
 import { fields, providerTime } from '../../../shared/provider-network.js';
 import { record, string } from '../../../shared/host.js';
 import { encode, Graph, rows } from './graph.js';
 
 export const calendarPath = (id: string) => id === 'primary' ? '/me/calendar' : '/me/calendars/' + encode(id);
 export const viewPath = (id: string) => id === 'primary' ? '/me/calendarView' : calendarPath(id) + '/calendarView';
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+export function calendarDeltaPath(range?: { start: string; end: string }, now = Date.now()) {
+  const day = 86_400_000;
+  // Keep a stable provider window for a week. Graph ties its delta token to the selected dates.
+  const anchor = Math.floor(now / (7 * day)) * 7 * day;
+  const start = range?.start ?? new Date(anchor - 30 * day).toISOString();
+  const end = range?.end ?? new Date(anchor + 97 * day).toISOString();
+  return '/me/calendarView/delta?' + new URLSearchParams({ startDateTime: start, endDateTime: end });
+}
 const dateField = (input: unknown) => {
   const value = fields(input);
   if (typeof value.dateTime !== 'string') return null;
@@ -60,7 +67,7 @@ export class OutlookCalendar extends Graph {
   }
 
   async create(calendar: string, input: Record<string, unknown>, operation: string, signal: AbortSignal) {
-    const event = await this.post(calendarPath(calendar) + '/events', { ...changes(input, true), transactionId: hash(operation) }, signal);
+    const event = await this.post(calendarPath(calendar) + '/events', { ...changes(input, true), transactionId: sha256(operation) }, signal);
     return eventRow(calendar, event);
   }
 
@@ -79,7 +86,7 @@ export function outlookCalendarEvent(raw: Record<string, unknown>, connectionId:
   const id = string(raw.id, 'Calendar event ID');
   const attributes = { calendar, change: removed ? 'removed' : 'upsert' };
   const event = removed ? null : eventRow(calendar, raw);
-  return { eventId: hash(JSON.stringify([id, raw['@odata.etag'] ?? null, removed, modified])), objectId: id, occurredAtMs: modified, attributes,
+  return { eventId: digest([id, raw['@odata.etag'] ?? null, removed, modified]), objectId: id, occurredAtMs: modified, attributes,
     content: { data: { ...attributes, connectionId, id, event }, parts: [{ kind: 'text', text: event ? 'Calendar event changed: ' + event.title :
       'An event left the watched calendar range.' }] } };
 }

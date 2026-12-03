@@ -1,7 +1,7 @@
 import manifest from '../varin.extension.json' with { type: 'json' };
-import { enterpriseSettings } from '../../../shared/enterprise-surface.js';
+import { connectionSettings } from '../../../shared/connection-settings.js';
 
-export default enterpriseSettings(manifest.id, manifest.contributions, {
+export default connectionSettings(manifest.id, manifest.contributions, {
   title: ["Microsoft Teams","Microsoft Teams"],
   guide: 'https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/connect-agent-without-sdk',
   description: [

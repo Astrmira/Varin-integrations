@@ -1,8 +1,10 @@
 import type { VarinEventReceiveRequest } from '@varin/extension-contract';
 import type { VarinEventFile, VarinIncomingEvent } from '@varin/extension-sdk';
 import { record, safeFilename, string } from '../../../shared/host.js';
-import { ProviderFailure, type Message } from '../../../shared/message-delivery.js';
-import type { AppConnection, BotClient, EventSink } from '../../../shared/enterprise-host.js';
+import { prepareDispatch, ProviderFailure, type Message } from '../../../shared/message-delivery.js';
+import { tokenExpiresAt } from '../../../shared/provider-error.js';
+import type { AppConnection, BotClient } from '../../../shared/bot-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { apiJson, attachmentUrl, collectFiles, downloadFile, eventFile, fields, jsonBody, providerTime, trustedUrl, withSocket } from '../../../shared/provider-network.js';
 
 const api = 'https://api.dingtalk.com';
@@ -52,7 +54,7 @@ export class DingClient implements BotClient {
       { ...jsonBody({ appKey: this.app.appId, appSecret: this.app.secret }), signal });
     const body = await apiJson('DingTalk', response);
     const access = string(body.accessToken, 'DingTalk access token');
-    this.#token = { access, expires: Date.now() + (typeof body.expireIn === 'number' ? body.expireIn * 1000 : 0) };
+    this.#token = { access, expires: tokenExpiresAt(body.expireIn) };
     return access;
   }
 
@@ -63,7 +65,7 @@ export class DingClient implements BotClient {
     url.searchParams.set('appsecret', this.app.secret);
     const body = await apiJson('DingTalk', await this.fetcher(url, { redirect: 'error', signal }));
     const access = string(body.access_token, 'DingTalk media token');
-    this.#mediaToken = { access, expires: Date.now() + (typeof body.expires_in === 'number' ? body.expires_in * 1000 : 0) };
+    this.#mediaToken = { access, expires: tokenExpiresAt(body.expires_in) };
     return access;
   }
 
@@ -78,8 +80,8 @@ export class DingClient implements BotClient {
     return url;
   }
 
-  async #call(endpoint: string, payload: Record<string, unknown>, signal: AbortSignal) {
-    const response = await this.fetcher(api + endpoint, { ...jsonBody(payload, { 'x-acs-dingtalk-access-token': await this.#access(signal) }), signal });
+  async #call(endpoint: string, payload: Record<string, unknown>, signal: AbortSignal, token?: string) {
+    const response = await this.fetcher(api + endpoint, { ...jsonBody(payload, { 'x-acs-dingtalk-access-token': token ?? await this.#access(signal) }), signal });
     if (response.status === 401) this.#token = undefined;
     return apiJson('DingTalk', response);
   }
@@ -142,7 +144,8 @@ export class DingClient implements BotClient {
           fileName: part.filename, fileType: part.filename.match(/\.([^.]+)$/)?.[1] ?? 'file' }) };
       },
       send: async (part: Record<string, unknown>, _operation: string, _index: number, signal: AbortSignal) => {
-        const receipt = await this.#call(endpoint, { robotCode: this.app.appId, ...routing, ...part }, signal);
+        const token = await prepareDispatch(() => this.#access(signal));
+        const receipt = await this.#call(endpoint, { robotCode: this.app.appId, ...routing, ...part }, signal, token);
         if (!group && Array.isArray(receipt.invalidStaffIdList) && receipt.invalidStaffIdList.includes(chatId))
           throw new ProviderFailure('DingTalk rejected this user as a recipient. The result is still in Varin.', 200, 'recipient_unavailable', true);
         if (!group && Array.isArray(receipt.flowControlledStaffIdList) && receipt.flowControlledStaffIdList.includes(chatId))

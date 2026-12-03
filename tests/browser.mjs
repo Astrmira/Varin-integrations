@@ -15,8 +15,20 @@ import work from './work-provider-fixture.cjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const varin = path.resolve(process.env.VARIN_SOURCE ?? path.join(root, '..', 'Varin'));
+const suite = process.argv[2] ?? 'all';
+const suites = ['messaging', 'enterprise', 'overseas', 'legacy', 'office', 'work', 'mcp'];
+if (suite === 'all') {
+  for (const group of suites) {
+    const child = spawn(process.execPath, [import.meta.filename, group], { stdio: 'inherit', windowsHide: true });
+    const [status] = await once(child, 'exit');
+    if (status !== 0) process.exit(status ?? 1);
+  }
+  process.exit(0);
+}
+assert.ok(suite === 'chat' || suites.includes(suite), 'Select chat, all, messaging, enterprise, overseas, legacy, office, work, or mcp.');
 const requireVarin = createRequire(path.join(varin, 'package.json'));
 const { chromium, expect } = requireVarin('@playwright/test');
+const { releaseProject } = await import(pathToFileURL(path.join(varin, 'packages/extension-cli/dist/release.js')).href);
 const { startProvider } = await import(pathToFileURL(path.join(varin, 'tests/browser/provider.mjs')).href);
 const { stopChildTree } = await import(pathToFileURL(path.join(varin, 'scripts/dev-startup.mjs')).href);
 const harness = await mkdtemp(path.join(tmpdir(), 'varin-integrations-e2e-'));
@@ -25,16 +37,13 @@ const feishuLog = path.join(harness, 'feishu.jsonl');
 const messagingLog = path.join(harness, 'messaging.jsonl');
 const workLog = path.join(harness, 'work.jsonl');
 const mcpLog = path.join(harness, 'mcp.jsonl');
-const suite = process.argv[2];
-const all = suite === undefined;
 const runLegacy = suite === 'legacy';
 const runOffice = suite === 'office';
 const runWork = suite === 'work';
 const runMcp = suite === 'mcp';
-const runPersonal = all || suite === 'messaging';
-const runEnterprise = all || suite === 'enterprise';
-const runOverseas = all || suite === 'overseas';
-assert.ok(runLegacy || runOffice || runWork || runMcp || runPersonal || runEnterprise || runOverseas, 'Select messaging, enterprise, overseas, legacy, office, work, or mcp.');
+const runPersonal = suite === 'chat' || suite === 'messaging';
+const runEnterprise = suite === 'chat' || suite === 'enterprise';
+const runOverseas = suite === 'chat' || suite === 'overseas';
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
@@ -225,13 +234,14 @@ try {
   host = fork(path.join(varin, 'tests/browser/host-child.mjs'), [path.join(varin, 'packages/web/server/index.js')], {
     cwd: workspace, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: process.platform !== 'win32', windowsHide: true,
     env: { ...environment, NODE_OPTIONS: `--require "${preload}"`, GH_CONFIG_DIR: path.join(harness, 'github'),
+      INTEGRATIONS_TEST_VARIN_SOURCE: varin,
       INTEGRATIONS_TEST_FEISHU_LOG: feishuLog, INTEGRATIONS_TEST_MESSAGING_LOG: messagingLog,
       ...(enterprise && { INTEGRATIONS_TEST_GATEWAY: enterprise.url }),
       ...(overseas && { INTEGRATIONS_OVERSEAS_GATEWAY: overseas.gateway, INTEGRATIONS_OVERSEAS_SIGNAL: overseas.signal,
         INTEGRATIONS_OVERSEAS_JWKS: overseas.jwks }),
       ...(office && { NODE_EXTRA_CA_CERTS: path.join(harness, 'mail-ca.pem'), INTEGRATIONS_TEST_OFFICE_LOG: messagingLog }),
       ...(runWork && { INTEGRATIONS_TEST_WORK_LOG: workLog }),
-      ...(runMcp && { INTEGRATIONS_TEST_MCP: mcpLog, INTEGRATIONS_TEST_VARIN_SOURCE: varin }),
+      ...(runMcp && { INTEGRATIONS_TEST_MCP: mcpLog }),
       VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
       VARIN_DIST_DIR: path.join(varin, 'artifacts/build/frontend'), VARIN_KERNEL_PATH: kernel },
   });
@@ -247,6 +257,11 @@ try {
   page = await context.newPage();
   page.on('console', message => { if (['warning', 'error'].includes(message.type())) log.push(`[browser] ${message.text()}\n`); });
   page.on('pageerror', error => log.push(`[browser] ${error.message}\n`));
+  page.on('response', async response => {
+    if (!response.url().startsWith(url + '/api/') || response.status() < 400) return;
+    const body = await response.json().catch(() => ({}));
+    log.push(`[browser API] ${new URL(response.url()).pathname} ${response.status()} ${body.code ?? ''} ${body.message ?? body.error ?? ''}\n`);
+  });
   const login = await page.request.post(`${url}/auth/session`, { data: { password } });
   assert.ok(login.ok(), `Fixture sign-in failed: ${login.status()}`);
   await page.goto(url);
@@ -264,10 +279,9 @@ try {
   for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...(office ? ['caldav', 'google-workspace'] : []),
     ...(runWork ? projectPlugins : []), ...(runMcp ? ['github', 'google-workspace'] : []), ...channels.map(channel => channel.slug)]) {
     const manifest = JSON.parse(await readFile(path.join(root, 'plugins', slug, 'varin.extension.json'), 'utf8'));
-    const publish = path.join(root, 'artifacts', slug, manifest.version);
-    const archive = `${manifest.id}-${manifest.version}-any-any.tgz`;
-    const preview = await API('releases/preview-archive', await readFile(path.join(publish, archive)), 'POST', {
-      'Content-Type': 'application/octet-stream', 'X-Varin-Archive-Name': encodeURIComponent(archive),
+    const { archive } = await releaseProject(path.join(root, 'plugins', slug), { output: path.join(harness, 'archives', slug) });
+    const preview = await API('releases/preview-archive', await readFile(archive), 'POST', {
+      'Content-Type': 'application/octet-stream', 'X-Varin-Archive-Name': encodeURIComponent(path.basename(archive)),
     });
     const { snapshot } = await API('catalog', undefined, 'GET');
     const installed = await API('releases/install', { previewId: preview.previewId, expectedHostId: snapshot.hostId, expectedRevision: snapshot.revision });
@@ -433,8 +447,8 @@ try {
     await page.setViewportSize({ width: 1280, height: 900 });
     const field = name => page.getByLabel(name, { exact: true });
     await nav.getByRole('button', { name: 'Google Workspace', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Watch source', exact: true }).selectOption('drive');
-    await field('Watch connection name').fill('Fixture Drive');
+    await page.getByRole('combobox', { name: 'Connection type', exact: true }).selectOption('drive');
+    await field('Connection name').fill('Fixture Drive');
     await field('Drive folder link or ID').fill('google-project');
     await field('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
     await page.getByRole('button', { name: 'Connect a Drive folder', exact: true }).click();
@@ -537,6 +551,15 @@ try {
       channel.branchId = entry.branchId;
       const watch = await put();
       await expect.poll(async () => JSON.stringify(await occurrence(arrange, watch)), { timeout: 18_000 }).toContain(`fixture-${channel.slug}.csv`);
+      if (channel.slug === 'telegram') {
+        await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Telegram', exact: true }).click();
+        const token = page.getByLabel('Bot token', { exact: true });
+        await token.fill('74001:fixture-token');
+        await token.press('Enter');
+        await expect(token).toHaveValue('');
+        const current = (await arrange('event-sources')).find(item => item.extensionId === 'astrmira.telegram' && item.sourceId === 'messages');
+        assert.equal(current.connections.find(item => item.connectionId === connection.connectionId)?.accountId, connection.accountId);
+      }
       const details = JSON.stringify(await occurrence(arrange, watch));
       assert.doesNotMatch(details, /wechat-secret-context|stranger-message|wechat-fixture-token/);
       const sent = async () => (await readLog(messagingLog)).filter(item => item.provider === channel.slug);
@@ -557,7 +580,12 @@ try {
         throw error;
       }
     }
-    console.log('Installed Telegram and WeChat, paired in Settings, received originals in Bot watches, and returned results and original bytes to the same chats.');
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Telegram', exact: true }).click();
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove connection', exact: true }).click();
+    await expect(botName).toHaveCount(0);
+    await expect(page.getByText('Connect a bot to get started.')).toBeVisible();
+    console.log('Verified Telegram reconnect and removal, WeChat pairing, original inputs and same-chat delivery.');
   }
   if (enterprise) {
     for (const channel of enterpriseChannels) {
@@ -737,14 +765,12 @@ try {
     await nav.getByRole('button', { name: 'Microsoft 365', exact: true }).click();
     await field('Connection name').fill('Fixture Outlook');
     await field('Application ID').fill('077c29ed-3026-4ee0-a8a5-312e9f78bc2d');
-    await field('Watch start date').fill('2027-12-01');
-    await field('Watch end date').fill('2028-01-01');
     await page.getByRole('button', { name: 'Add connection', exact: true }).click();
     await finishAuthorization('Open Microsoft sign-in', 'ms-fixture-code');
 
     await nav.getByRole('button', { name: 'Google Workspace', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Watch source', exact: true }).selectOption('calendar');
-    await field('Watch connection name').fill('Fixture Google Calendar');
+    await page.getByRole('combobox', { name: 'Connection type', exact: true }).selectOption('calendar');
+    await field('Connection name').fill('Fixture Google Calendar');
     await field('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
     await page.getByRole('button', { name: 'Connect a calendar', exact: true }).click();
     await finishAuthorization('Open Google sign-in', 'fixture-code');
@@ -786,7 +812,10 @@ try {
       const watch = await put();
       await expect.poll(async () => JSON.stringify(await occurrence(arrange, watch)), { timeout: 30_000 }).toContain(caption);
     }
-    console.log('Verified IMAP/SMTP over TLS, Outlook reply with original bytes, and CalDAV, Outlook and Google Calendar updates in installed Varin plugins.');
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove connection', exact: true }).click();
+    await expect(page.getByText('Fixture Google Calendar', { exact: true })).toHaveCount(0);
+    console.log('Verified IMAP/SMTP over TLS, Outlook attachments and calendar watches with default dates, and Google OAuth connection removal.');
   }
   if (runLegacy) {
     await configuration(page, 'astrmira.feishu');
@@ -799,7 +828,7 @@ try {
     await expect(page.getByLabel('Sample team chat ID')).toHaveValue('oc_fixture');
 
     await configuration(page, 'astrmira.google-workspace');
-    await page.getByLabel('Watch connection name').fill('Fixture Gmail');
+    await page.getByLabel('Connection name').fill('Fixture Gmail');
     await page.getByLabel('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
     await page.getByLabel('Gmail label for original attachments (optional)').fill('Varin originals');
     await page.getByRole('button', { name: 'Connect a mailbox' }).click();
@@ -858,13 +887,4 @@ try {
   await office?.close();
   await provider?.close();
   await rm(harness, { recursive: true, force: true, maxRetries: 3 });
-}
-
-if (all) {
-  // Isolate these runs from the long-lived messaging watches and their provider fixtures.
-  for (const name of ['legacy', 'office', 'work', 'mcp']) {
-    const suite = spawn(process.execPath, [import.meta.filename, name], { stdio: 'inherit', windowsHide: true });
-    const [code] = await once(suite, 'exit');
-    assert.equal(code, 0, 'The ' + name + ' browser suite failed.');
-  }
 }

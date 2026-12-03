@@ -1,9 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
-import type { EventSink } from '../../../shared/enterprise-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { ConnectedHttp, HttpFailure, digest, objects } from '../../../shared/connected-http.js';
 import { fields, providerTime } from '../../../shared/provider-network.js';
 import { string } from '../../../shared/host.js';
+import { prepareDispatch } from '../../../shared/message-delivery.js';
+import type { WriteReceipts } from '../../../shared/write-receipts.js';
 
 export type Config = { token: string; repo: string; repositoryId?: string; userId?: string };
 const resultMarker = '\n\n<!-- varin:task-result -->';
@@ -31,10 +33,19 @@ function item(raw: Record<string, unknown>) {
     commentCount: typeof raw.comments === 'number' ? raw.comments : 0, stateReason: typeof raw.state_reason === 'string' ? raw.state_reason : null };
 }
 
+function issueVersion(raw: Record<string, unknown>) {
+  const { updatedAt, commentCount, ...fields } = item(raw);
+  return digest([fields, raw.body ?? null, raw.milestone ?? null, raw.locked ?? null]);
+}
+
+function commentVersion(raw: Record<string, unknown>) {
+  return digest([raw.id, providerTime(raw.updated_at), raw.body, fields(raw.user).id]);
+}
+
 export class GitHub {
   readonly base: string;
   constructor(readonly config: Config, readonly http = new ConnectedHttp('GitHub', 'https://api.github.com/', config.token,
-    { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' })) {
+    { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }), readonly receipts?: WriteReceipts) {
     this.base = 'repos/' + repoName(config.repo).split('/').map(encodeURIComponent).join('/');
   }
 
@@ -98,26 +109,36 @@ export class GitHub {
     return item(await this.http.json(this.base + '/issues', signal, { method: 'POST', body: { title, body } }));
   }
 
-  async comment(number: number, text: string, signal: AbortSignal) {
-    const response = await this.http.json(this.base + '/issues/' + number + '/comments', signal,
-      { method: 'POST', body: { body: text + resultMarker } });
-    return { number, url: string(response.html_url, 'GitHub comment URL') };
+  async comment(number: number, text: string, signal: AbortSignal, operationId?: string): Promise<{ number: number; url: string; receiptStored?: boolean }> {
+    const write = () => this.#writeComment(number, text, signal, operationId);
+    return this.receipts && operationId ? this.receipts.during(String(number), write) : write();
   }
 
-  async #isOwnComment(number: number, updated: string, occurredAtMs: number, signal: AbortSignal) {
-    let next: string | undefined = this.base + '/issues/' + number + '/comments?' + new URLSearchParams({
-      since: new Date(occurredAtMs - 1000).toISOString(), per_page: '100',
-    });
-    let latest: Record<string, unknown> | undefined;
-    while (next) {
-      const page = await this.#page(next, signal);
-      for (const comment of page.values) {
-        if (comment.updated_at === updated && (!latest || Number(comment.id) > Number(latest.id))) latest = comment;
-      }
-      next = page.next;
+  async #writeComment(number: number, text: string, signal: AbortSignal, operationId?: string) {
+    const before = this.receipts && operationId
+      ? await prepareDispatch(async () => {
+        const parent = await this.http.json(this.base + '/issues/' + number, signal);
+        return { version: issueVersion(parent), updatedAt: providerTime(parent.updated_at) };
+      }) : undefined;
+    const response = await this.http.json(this.base + '/issues/' + number + '/comments', signal,
+      { method: 'POST', body: { body: text + resultMarker } });
+    const url = string(response.html_url, 'GitHub comment URL');
+    if (this.receipts && operationId && before && Number.isSafeInteger(response.id)) {
+      // A receipt storage failure does not undo the confirmed provider write.
+      try { await this.receipts.save(commentVersion(response), { operationId, parentVersion: before.version,
+        parentUpdatedAt: before.updatedAt, commentUpdatedAt: providerTime(response.updated_at) }); }
+      catch { return { number, url, receiptStored: false }; }
     }
-    return !!latest && String(fields(latest.user).id) === this.config.userId
-      && typeof latest.body === 'string' && latest.body.trimEnd().endsWith(resultMarker);
+    return { number, url };
+  }
+
+  #issueNumber(raw: unknown) {
+    const url = new URL(string(raw, 'GitHub comment issue link'));
+    const number = Number(url.pathname.split('/').at(-1));
+    const aliases = ['/' + this.base + '/issues/' + number,
+      ...(this.config.repositoryId ? ['/repositories/' + this.config.repositoryId + '/issues/' + number] : [])];
+    if (url.origin !== 'https://api.github.com' || !aliases.includes(url.pathname)) throw new Error('GitHub returned a comment for a different repository.');
+    return numberOf(number);
   }
 
   async watch(initial: string | null, connectionId: string, owner: EventSink, signal: AbortSignal) {
@@ -130,9 +151,48 @@ export class GitHub {
     while (!signal.aborted) {
       const start = Number(cursor), through = Math.floor(Date.now() / 1000) * 1000;
       // GitHub timestamps are second-precision and since is exclusive. Keep the boundary second.
-      let next: string | undefined = this.base + '/issues?' + new URLSearchParams({ state: 'all', sort: 'updated', direction: 'desc',
-        per_page: '100', since: new Date(start - 1000).toISOString() });
+      const since = new Date(start - 1000).toISOString();
+      const issues = new Map<number, Record<string, unknown>>();
+      const own = new Map<number, Array<{ version: string; updatedAt: number }>>();
       try {
+        let next: string | undefined = this.base + '/issues/comments?' + new URLSearchParams({
+          sort: 'updated', direction: 'asc', since,
+        });
+        while (next) {
+          const batch = await this.#page(next, signal);
+          const events: VarinIncomingEvent[] = [];
+          for (const comment of batch.values) {
+            const occurredAtMs = providerTime(comment.updated_at);
+            if (occurredAtMs < start || occurredAtMs > through) continue;
+            const number = this.#issueNumber(comment.issue_url), revision = commentVersion(comment);
+            const receipt = typeof comment.body === 'string' && comment.body.endsWith(resultMarker)
+              ? await this.receipts?.find(revision, String(number)) : undefined;
+            if (typeof receipt?.parentVersion === 'string' && typeof receipt.parentUpdatedAt === 'number'
+              && receipt.parentUpdatedAt < start && receipt.commentUpdatedAt === occurredAtMs) {
+              const versions = own.get(number) ?? [];
+              versions.push({ version: receipt.parentVersion, updatedAt: occurredAtMs });
+              own.set(number, versions);
+            }
+            let parent = issues.get(number);
+            if (!parent) {
+              parent = await this.http.json(this.base + '/issues/' + number, signal);
+              issues.set(number, parent);
+            }
+            const current = item(parent), author = fields(comment.user).login;
+            const attributes = { repository: this.config.repo, kind: current.kind, number, state: current.state };
+            const rawBody = typeof comment.body === 'string' ? comment.body : '';
+            const body = typeof receipt?.operationId === 'string' ? rawBody.slice(0, -resultMarker.length) : rawBody;
+            const url = string(comment.html_url, 'GitHub comment URL');
+            events.push({ eventId: digest(['comment', revision, attributes, author, url]), objectId: String(parent.id), revision, occurredAtMs,
+              ...(typeof author === 'string' && { senderId: author }),
+              ...(typeof receipt?.operationId === 'string' && { echoOf: { operationId: receipt.operationId } }), attributes,
+              content: { data: { ...attributes, change: 'comment', connectionId, url, commentId: String(comment.id), replyTarget: { number } },
+                parts: [{ kind: 'text', text: body || 'A GitHub comment changed.' }] } });
+          }
+          if (events.length) cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: cursor, events })).cursor;
+          next = batch.next;
+        }
+        next = this.base + '/issues?' + new URLSearchParams({ state: 'all', sort: 'updated', direction: 'desc', since });
         while (next) {
           const batch = await this.#page(next, signal);
           const events: VarinIncomingEvent[] = [];
@@ -140,7 +200,8 @@ export class GitHub {
             const occurredAtMs = providerTime(value.updated_at);
             if (occurredAtMs < start || occurredAtMs > through) continue;
             const current = item(value), attributes = { repository: this.config.repo, kind: current.kind, number: current.number, state: current.state };
-            if (current.commentCount && current.updatedAt && await this.#isOwnComment(current.number, current.updatedAt, occurredAtMs, signal)) continue;
+            const version = own.get(current.number);
+            if (version?.some(entry => entry.updatedAt === occurredAtMs && entry.version === issueVersion(value))) continue;
             const body = typeof value.body === 'string' ? value.body : '';
             events.push({
               eventId: digest([value.id, current, body]), objectId: String(value.id), revision: String(value.updated_at), occurredAtMs,
@@ -149,7 +210,7 @@ export class GitHub {
                 parts: [{ kind: 'text', text: [current.title, body].filter(Boolean).join('\n\n') }] },
             });
           }
-          for (const event of events) cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: cursor, events: [event] })).cursor;
+          if (events.length) cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: cursor, events })).cursor;
           next = batch.next;
         }
       } catch (error) {

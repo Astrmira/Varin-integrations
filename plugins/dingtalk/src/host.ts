@@ -1,5 +1,5 @@
-import { enterpriseHost } from '../../../shared/enterprise-host.js';
+import { appBotHost } from '../../../shared/bot-host.js';
 import source from '../varin.extension.json' with { type: 'json' };
 import { DingClient } from './client.js';
 
-export default enterpriseHost(source, DingClient, 3500);
+export default appBotHost(source, DingClient, 3500);

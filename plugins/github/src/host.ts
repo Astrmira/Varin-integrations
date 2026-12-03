@@ -15,6 +15,10 @@ export default defineHostExtension(context => {
   const accounts = keyConnections<Config>(context);
   const client = async (call: Parameters<typeof accounts.resolve>[0], id: unknown, accountId?: string) =>
     new GitHub(await accounts.resolve(call, id, accountId));
+  const trackedClient = async (call: Parameters<typeof accounts.resolve>[0], id: unknown, expected?: string) => {
+    const { config, receipts } = await accounts.tracked(call, id, expected);
+    return new GitHub(config, undefined, receipts);
+  };
   provideTool(context, tool('accounts'), (_input, call) => accounts.accounts(call));
   provideTool(context, tool('repository'), async (raw, call) => (await client(call, record(raw).connectionId)).repository(call.signal));
   provideTool(context, tool('items'), async (raw, call) => {
@@ -35,8 +39,8 @@ export default defineHostExtension(context => {
     return providerEffect(() => selected.create(title, body, call.signal), uncertain);
   });
   provideEffectTool(context, tool('comment'), async (raw, call) => {
-    const input = record(raw), selected = await client(call, input.connectionId), number = numberOf(input.number), text = string(input.text, 'Comment');
-    return providerEffect(() => selected.comment(number, text, call.signal), uncertain);
+    const input = record(raw), selected = await trackedClient(call, input.connectionId), number = numberOf(input.number), text = string(input.text, 'Comment');
+    return providerEffect(() => selected.comment(number, text, call.signal, call.operationId), uncertain);
   });
   provideDeferredEffectTool(context, tool('deliver'), async (raw, call) => {
     if (!call.connection) return { status: 'rejected', data: { message: 'Choose a GitHub connection for delivery.' } };
@@ -44,8 +48,8 @@ export default defineHostExtension(context => {
     const text = [input.note, ...call.reply.flatMap(part => part.kind === 'text' ? [part.text] : [])]
       .filter(value => typeof value === 'string' && value.trim()).join('\n\n');
     if (!text) return { status: 'rejected', data: { message: 'The run produced no text to post.' } };
-    const selected = await client(call, call.connection.connectionId, call.connection.accountId);
-    return providerEffect(() => selected.comment(number, text, call.signal), uncertain);
+    const selected = await trackedClient(call, call.connection.connectionId, call.connection.accountId);
+    return providerEffect(() => selected.comment(number, text, call.signal, call.operationId), uncertain);
   });
   context.services.provide(tool('connection'), {
     status: (_args, call) => accounts.accounts(call),
@@ -59,10 +63,11 @@ export default defineHostExtension(context => {
     },
     test: async ([id], call) => { await (await client(call, id)).repository(call.signal); return null; },
     disconnect: ([id], call) => accounts.disconnect(call, id),
+    remove: ([id], call) => accounts.remove(call, id),
     receive: async ([raw], call) => {
       const request = raw as unknown as VarinEventReceiveRequest, owner = eventReceiver(call.capabilities);
       await owner.assertActive();
-      await (await client(call, request.connectionId, request.accountId)).watch(request.cursor, request.connectionId, owner, call.signal);
+      await (await trackedClient(call, request.connectionId, request.accountId)).watch(request.cursor, request.connectionId, owner, call.signal);
       return null;
     },
   });

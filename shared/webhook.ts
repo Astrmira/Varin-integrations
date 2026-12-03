@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { once } from 'node:events';
 import type { VarinEventReceiveRequest } from '@varin/extension-contract';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
-import type { EventSink } from './enterprise-host.js';
+import type { EventSink } from './event-source.js';
 
 type Result = { status: number; body?: string };
 export class WebhookError extends Error {

@@ -1,7 +1,7 @@
-import { enterpriseSettings } from '../../../shared/enterprise-surface.js';
+import { connectionSettings } from '../../../shared/connection-settings.js';
 import manifest from '../varin.extension.json' with { type: 'json' };
 
-export default enterpriseSettings(manifest.id, manifest.contributions, {
+export default connectionSettings(manifest.id, manifest.contributions, {
   title: ['Feishu & Lark Docs', '飞书 / Lark 文档'],
   description: ['Use a custom app with read access to the Drive folder. Enter feishu for Feishu or lark for Lark.',
     '使用有云空间目录读取权限的自建应用。飞书填写 feishu，Lark 填写 lark。'],

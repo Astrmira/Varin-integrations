@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { parseVarinExtensionManifest, type JsonValue, type VarinCredentialAuthenticationCall, type VarinEventReceiveRequest } from '@varin/extension-contract';
 import { assertCredentialAuthentication, credentials, defineHostExtension, eventReceiver, provideEffectTool, provideTool,
-  type VarinHostServiceInvocationContext, type VarinToolEffectReport } from '@varin/extension-sdk';
+  type VarinHostServiceInvocationContext } from '@varin/extension-sdk';
 import source from '../varin.extension.json' with { type: 'json' };
-import { connectionDocument, connectionEntries, publicConnections, record, service, string, writeConnection } from '../../../shared/host.js';
+import { connectionDocument, connectionEntries, disconnectConnection, record, removeConnection, saveConnectionSettings, service, string } from '../../../shared/host.js';
 import { messagingTools } from '../../../shared/messaging-host.js';
 import { application, authenticate, type App } from './oauth.js';
-import { GraphError } from './graph.js';
+import { providerEffect } from '../../../shared/connected-http.js';
 import { Outlook } from './outlook.js';
-import { OutlookCalendar, outlookCalendarEvent } from './calendar.js';
+import { calendarDeltaPath, OutlookCalendar, outlookCalendarEvent } from './calendar.js';
 import { OneDrive } from './drive.js';
 
 const manifest = parseVarinExtensionManifest(source);
@@ -77,16 +77,14 @@ export default defineHostExtension(context => {
     const input = record(raw); return calendar(input, call).events(string(input.calendar, 'Calendar ID'), input, call.signal);
   });
   for (const action of ['create', 'update', 'delete'] as const) provideEffectTool(context, tool(action + '_event'),
-    async (raw, call): Promise<VarinToolEffectReport> => {
+    async (raw, call) => {
       const input = record(raw), client = calendar(input, call);
-      try {
-        const data = action === 'create' ? await client.create(string(input.calendar, 'Calendar ID'), input, call.operationId, call.signal)
-          : await client.edit(input.ref, action === 'update' ? input : undefined, call.signal);
-        return { status: 'applied', data };
-      } catch (error) {
-        if (!(error instanceof GraphError)) throw error;
-        return { status: error.status < 500 ? 'rejected' : 'unknown', data: { message: error.message } };
+      const uncertain = 'Outlook did not confirm the calendar change. Read the event before trying again.';
+      if (action === 'create') {
+        const id = string(input.calendar, 'Calendar ID');
+        return providerEffect(() => client.create(id, input, call.operationId, call.signal), uncertain);
       }
+      return providerEffect(() => client.edit(input.ref, action === 'update' ? input : undefined, call.signal), uncertain);
     });
   const flow = (method: 'authorization' | 'complete' | 'cancel') => async ([raw]: JsonValue[], call: VarinHostServiceInvocationContext) => {
     const input = record(raw), selected = credentials(call.capabilities, string(input.connectionId, 'Connection'));
@@ -96,11 +94,11 @@ export default defineHostExtension(context => {
     return state as unknown as JsonValue;
   };
   context.services.provide(tool('connection'), {
-    status: async (_args, call) => publicConnections(await connectionDocument(context, call.capabilities), call.capabilities),
+    status: (_args, call) => bind.accounts(call),
     connect: async ([raw], call) => {
       const input = record(raw), app = application(input);
       const id = 'microsoft:' + randomUUID();
-      await writeConnection(await connectionDocument(context, call.capabilities), id,
+      await saveConnectionSettings(context, call.capabilities, id,
         { displayName: string(input.displayName, 'Connection name').trim(), app });
       return { connectionId: id };
     },
@@ -118,10 +116,11 @@ export default defineHostExtension(context => {
       if (config.driveFolder) await new OneDrive(access).root(config.driveFolder, call.signal);
       return null;
     },
-    disconnect: async ([id], call) => { await credentials(call.capabilities, string(id, 'Connection')).remove(); return null; },
+    disconnect: ([id], call) => disconnectConnection(context, call.capabilities, id),
+    remove: ([id], call) => removeConnection(context, call.capabilities, id),
     connections: async ([raw], call) => {
       const available = await bind.connections(call), entries = await settings(call), mail = record(raw).sourceId === 'messages';
-      return available.filter(row => { const config = appConfig(entries, row.connectionId); return mail ? config.mail : config.range; });
+      return available.filter(row => { const config = appConfig(entries, row.connectionId); return mail ? config.mail : config.calendar; });
     },
     receive: async ([raw], call) => {
       const request = raw as unknown as VarinEventReceiveRequest;
@@ -132,9 +131,9 @@ export default defineHostExtension(context => {
         const client = new Outlook(access);
         await client.watch('/me/mailFolders/inbox/messages/delta?changeType=created&$select=id,receivedDateTime', request.cursor, owner, call.signal,
           (item, baseline) => client.mailEvent(item, request.connectionId, baseline, call.signal));
-      } else if (request.sourceId === 'calendar-events' && account.range) {
-        const query = new URLSearchParams({ startDateTime: account.range.start, endDateTime: account.range.end });
-        await new OutlookCalendar(access).watch('/me/calendarView/delta?' + query, request.cursor, owner, call.signal,
+      } else if (request.sourceId === 'calendar-events' && account.calendar) {
+        const path = account.range ? calendarDeltaPath(account.range) : () => calendarDeltaPath();
+        await new OutlookCalendar(access).watch(path, request.cursor, owner, call.signal,
           async (item, baseline) => outlookCalendarEvent(item, request.connectionId, baseline));
       } else throw new Error('This connection is not configured for the selected watch.');
       return null;

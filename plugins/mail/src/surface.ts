@@ -1,6 +1,6 @@
 import { defineSettingsPageMount, defineSurfaceExtension } from '@varin/extension-sdk';
 import type { VarinExtensionStaticContribution } from '@varin/extension-contract';
-import { announce, button, element, external, hostClient, label, panel, text, trigger, type ConnectionView } from '../../../shared/surface.js';
+import { announce, button, element, external, hostClient, label, panel, removeConnectionButton, text, trigger, type ConnectionView } from '../../../shared/surface.js';
 import manifest from '../varin.extension.json' with { type: 'json' };
 import '../../../shared/settings.css';
 
@@ -81,6 +81,7 @@ export default defineSurfaceExtension(context => {
           }));
           const actions = element('div', undefined, 'vi-row'); actions.append(test, disconnect); row.append(actions);
         }
+        if (!connection.connected) row.append(removeConnectionButton(mount.signal, status, () => host('remove', connection.connectionId), refresh));
         rows.append(row);
       }
     }

@@ -3,7 +3,8 @@ import type { VarinEventReceiveRequest } from '@varin/extension-contract';
 import type { VarinEventFile, VarinIncomingEvent } from '@varin/extension-sdk';
 import { record, string } from '../../../shared/host.js';
 import { type Message } from '../../../shared/message-delivery.js';
-import type { BotClient, EventSink } from '../../../shared/enterprise-host.js';
+import type { BotClient } from '../../../shared/bot-host.js';
+import type { EventSink } from '../../../shared/event-source.js';
 import { apiJson, attachmentUrl, collectFiles, downloadFile, eventFile, fields, jsonBody, providerTime, SocketClosed, trustedUrl, withSocket } from '../../../shared/provider-network.js';
 
 const api = 'https://discord.com/api/v10';

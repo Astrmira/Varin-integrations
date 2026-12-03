@@ -1,11 +1,12 @@
 import { parseVarinExtensionManifest, type VarinEventReceiveRequest } from '@varin/extension-contract';
-import { defineHostExtension, eventReceiver, provideEffectTool, provideTool, type VarinToolEffectReport } from '@varin/extension-sdk';
+import { defineHostExtension, eventReceiver, provideEffectTool, provideTool } from '@varin/extension-sdk';
 import manifestSource from '../varin.extension.json' with { type: 'json' };
 import { keyConnections } from '../../../shared/key-connections.js';
 import { connectionKey } from '../../../shared/bot-configuration.js';
 import { calendarRange } from '../../../shared/calendar-time.js';
+import { providerEffect } from '../../../shared/connected-http.js';
 import { connectionDocument, connectionEntries, record, service, string } from '../../../shared/host.js';
-import { config, DavError, type Config } from './dav.js';
+import { config, type Config } from './dav.js';
 import { Calendar } from './calendar.js';
 
 const manifest = parseVarinExtensionManifest(manifestSource);
@@ -38,16 +39,13 @@ export default defineHostExtension(context => {
     return client.query(string(input.calendar, 'Calendar'), calendarRange(input.start, input.end), input.expand !== false, call.signal);
   });
   for (const action of ['create', 'update', 'delete'] as const) provideEffectTool(context, tool(action + '_event'),
-    async (raw, call): Promise<VarinToolEffectReport> => {
+    async (raw, call) => {
       const input = record(raw), client = new Calendar(await accounts.resolve(call, input.connectionId));
-      try {
-        const data = action === 'create' ? await client.create(string(input.calendar, 'Calendar'), input, call.operationId, call.signal)
-          : await client.edit(input.ref, action === 'update' ? input : undefined, call.signal);
-        return { status: 'applied', data };
-      } catch (error) {
-        const rejected = error instanceof DavError && error.status < 500;
-        return { status: rejected ? 'rejected' : 'unknown', data: { message: error instanceof DavError ? error.message : 'The calendar did not confirm the change.' } };
+      if (action === 'create') {
+        const calendar = string(input.calendar, 'Calendar');
+        return providerEffect(() => client.create(calendar, input, call.operationId, call.signal), 'The calendar did not confirm the change.');
       }
+      return providerEffect(() => client.edit(input.ref, action === 'update' ? input : undefined, call.signal), 'The calendar did not confirm the change.');
     });
   context.services.provide(tool('connection'), {
     status: (_args, call) => accounts.accounts(call),
@@ -65,6 +63,7 @@ export default defineHostExtension(context => {
       return null;
     },
     disconnect: ([id], call) => accounts.disconnect(call, id),
+    remove: ([id], call) => accounts.remove(call, id),
     receive: async ([raw], call) => {
       const input = raw as unknown as VarinEventReceiveRequest, owner = eventReceiver(call.capabilities);
       await owner.assertActive();

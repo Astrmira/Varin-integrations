@@ -1,11 +1,11 @@
 import { parseVarinExtensionManifest, type JsonValue, type VarinEventReceiveRequest } from '@varin/extension-contract';
 import { credentials, defineHostExtension, eventReceiver, type VarinHostServiceInvocationContext, type VarinToolEffectReport } from '@varin/extension-sdk';
-import { connectionDocument, record, service, string, writeConnection } from './host.js';
+import { disconnectConnection, record, removeConnection, saveKeyConnection, service, string } from './host.js';
+import type { EventSink } from './event-source.js';
 import { messageParts, sendParts, type Message } from './message-delivery.js';
 import { messagingTools } from './messaging-host.js';
 
-export type AppConnection = { appId: string; secret: string; channelMode?: 'guild' };
-export type EventSink = ReturnType<typeof eventReceiver>;
+export type AppConnection = { appId: string; secret: string };
 type ReadyMessage = Record<string, unknown>;
 type Outbound = { prepare(part: Message, signal: AbortSignal): Promise<ReadyMessage>; send(part: ReadyMessage, operationId: string, index: number, signal: AbortSignal): Promise<string> };
 
@@ -15,12 +15,14 @@ export interface BotClient {
   outbound(target: unknown, signal: AbortSignal): Promise<Outbound>;
 }
 
-export function enterpriseHost(source: unknown, Client: new (app: AppConnection) => BotClient, textLimit: number,
+export function applicationKeys(value: Record<string, unknown>): AppConnection {
+  return { appId: string(value.appId, 'Application ID').trim(), secret: string(value.secret, 'Application secret').trim() };
+}
+
+export function appBotHost(source: unknown, Client: new (app: AppConnection) => BotClient, textLimit: number,
   measure?: (character: string) => number) {
   return configuredBotHost(source, Client, {
-    configure: value => ({ appId: string(value.appId, 'Application ID').trim(), secret: string(value.secret, 'Application secret').trim(),
-      ...(value.channelMode === 'guild' && { channelMode: 'guild' as const }) }),
-    key: app => `bot:${app.appId}${app.channelMode === 'guild' ? ':guild' : ''}`, textLimit, measure,
+    configure: applicationKeys, key: app => `bot:${app.appId}`, textLimit, measure,
   });
 }
 
@@ -53,16 +55,12 @@ export function configuredBotHost<Config>(source: unknown, Client: new (app: Con
         const displayName = string(value.displayName, 'Connection name').trim();
         const app = options.configure(value);
         const connectionId = options.key(app, await new Client(app).verify(call.signal));
-        const entry = credentials(call.capabilities, connectionId);
-        const previous = await entry.inspect();
-        const key = JSON.stringify(app);
-        const existing = previous.connected ? await entry.resolve() : undefined;
-        await writeConnection(await connectionDocument(context, call.capabilities), connectionId, { displayName });
-        if (existing?.kind !== 'api-key' || existing.key !== key) await entry.put(key);
+        await saveKeyConnection(context, call.capabilities, connectionId, { displayName }, JSON.stringify(app));
         return { connectionId, displayName, connected: true };
       },
       test: async ([id], call) => { await (await client(call, string(id, 'Connection'))).verify(call.signal); return null; },
-      disconnect: async ([id], call) => { await credentials(call.capabilities, string(id, 'Connection')).remove(); return null; },
+      disconnect: ([id], call) => disconnectConnection(context, call.capabilities, id),
+      remove: ([id], call) => removeConnection(context, call.capabilities, id),
       receive: async ([raw], call): Promise<JsonValue> => {
         const input = raw as unknown as VarinEventReceiveRequest;
         const owner = eventReceiver(call.capabilities);

@@ -3,7 +3,6 @@ import test from 'node:test';
 import type { VarinEventBatch } from '@varin/extension-contract';
 import { authenticateGoogle, beginGoogle, watchRedirect } from './oauth.js';
 import { GmailClient, syncInbox } from './gmail.js';
-import { mcpPreset } from './preset.js';
 
 const signal = () => new AbortController().signal;
 test('the watch can retry the same page without advancing the cursor until the last page commits', async () => {
@@ -94,12 +93,4 @@ test('the callback must match the original sign-in, and offline tokens preserve 
   assert.ok(received[0]?.get('code_verifier'));
   assert.equal(result.kind, 'token');
   if (result.kind === 'token') assert.equal(result.token.accountId, 'original-google-account');
-});
-
-test('MCP output selects only requested endpoints and keeps writes and account names explicit', () => {
-  const { mcpServers } = mcpPreset({ id: 'client' }, [{ product: 'calendar', write: true }, { product: 'people', write: false }], '  Work account ');
-  assert.deepEqual(Object.keys(mcpServers), ['google-calendar-work-account', 'google-people-work-account']);
-  assert.ok(mcpServers['google-calendar-work-account']?.oauth.scope.endsWith('/calendar.events'));
-  assert.ok(mcpServers['google-people-work-account']?.oauth.scope.includes('/contacts.readonly'));
-  assert.equal(mcpServers['google-people-work-account']?.url, 'https://people.googleapis.com/mcp/v1');
 });

@@ -4,7 +4,7 @@
   "displayName": "Feishu & Lark Docs",
   "version": "0.1.0",
   "engines": {
-    "varin": ">=0.9.58 <0.10.0"
+    "varin": ">=0.9.59 <0.10.0"
   },
   "metadata": {
     "description": "Browse one selected Feishu or Lark folder, read documents and import original files.",
@@ -61,6 +61,10 @@
               "outputSchema": true
             },
             "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "remove": {
               "inputSchema": true,
               "outputSchema": true
             }

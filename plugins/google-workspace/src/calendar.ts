@@ -1,7 +1,6 @@
-import { setTimeout as delay } from 'node:timers/promises';
-import { createHash } from 'node:crypto';
 import type { VarinIncomingEvent } from '@varin/extension-sdk';
-import type { EventSink } from '../../../shared/enterprise-host.js';
+import { watchDelta, type EventSink } from '../../../shared/event-source.js';
+import { digest } from '../../../shared/connected-http.js';
 import { readJson, string } from '../../../shared/host.js';
 import { fields, providerTime } from '../../../shared/provider-network.js';
 
@@ -27,7 +26,7 @@ function googleEvent(raw: unknown, calendar: string, connectionId: string, basel
   const event = removed ? null : { title, start: entry.start ?? null, end: entry.end ?? null,
     seriesId: typeof entry.recurringEventId === 'string' ? entry.recurringEventId : null,
     url: typeof entry.htmlLink === 'string' ? entry.htmlLink : null };
-  const eventId = createHash('sha256').update(JSON.stringify([id, entry.etag, modified, removed])).digest('hex');
+  const eventId = digest([id, entry.etag, modified, removed]);
   return { eventId, objectId: id, occurredAtMs: modified, attributes,
     content: { data: { ...attributes, connectionId, id, event } as VarinIncomingEvent['content']['data'],
       parts: [{ kind: 'text', text: removed ? 'Google Calendar event cancelled.' : 'Google Calendar event changed: ' + title }] } };
@@ -36,9 +35,7 @@ function googleEvent(raw: unknown, calendar: string, connectionId: string, basel
 export async function watchCalendar(calendar: string, connectionId: string, initial: string | null, access: () => Promise<string>,
   owner: EventSink, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   type Cursor = { sync?: string; page?: string; from?: number };
-  let cursor = initial, state: Cursor = initial ? JSON.parse(initial) as Cursor : { from: Date.now() };
-  let ready = false;
-  while (!signal.aborted) {
+  return watchDelta<Cursor>(initial, () => ({ from: Date.now() }), owner, signal, async state => {
     const from = state.from;
     const query = new URLSearchParams({ showDeleted: 'true', fields: 'items(id,etag,summary,start,end,recurringEventId,htmlLink,status,updated),nextPageToken,nextSyncToken' });
     if (state.sync) query.set('syncToken', state.sync);
@@ -47,28 +44,17 @@ export async function watchCalendar(calendar: string, connectionId: string, init
       { redirect: 'error', signal, headers: { Authorization: 'Bearer ' + await access() } });
     if (response.status === 410 && state.sync) {
       await response.body?.cancel();
-      const cutoff = Date.now();
-      state = { from: cutoff };
-      cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: JSON.stringify(state), coverage: { kind: 'from', fromMs: cutoff }, events: [] })).cursor;
-      ready = true;
-      continue;
+      return { reset: { from: Date.now() } };
     }
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error('Google Calendar could not sync changes (HTTP ' + response.status + ').');
     }
     const page = await readJson(response);
-    for (const item of Array.isArray(page.items) ? page.items : []) {
-      const event = googleEvent(item, calendar, connectionId, from);
-      if (event) cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: cursor, events: [event] })).cursor;
-    }
-    state = typeof page.nextPageToken === 'string' ? { ...state, page: page.nextPageToken } : { sync: string(page.nextSyncToken, 'Next Google Calendar sync token') };
-    const checkpoint = JSON.stringify(state);
-    if (!ready || cursor !== checkpoint) {
-      cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: checkpoint,
-        ...(!ready && from !== undefined && { coverage: { kind: 'from', fromMs: from } }), events: [] })).cursor;
-      ready = true;
-    }
-    if (!state.page) await delay(30_000, undefined, { signal });
-  }
+    const events = (Array.isArray(page.items) ? page.items : []).map(item => googleEvent(item, calendar, connectionId, from))
+      .filter(event => event !== undefined);
+    const checkpoint: Cursor = typeof page.nextPageToken === 'string' ? { ...state, page: page.nextPageToken } :
+      { sync: string(page.nextSyncToken, 'Next Google Calendar sync token') };
+    return { events, checkpoint, more: !!checkpoint.page };
+  });
 }

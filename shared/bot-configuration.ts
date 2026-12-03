@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
+import { digest } from './connected-http.js';
 import { string } from './host.js';
 
 export function connectionKey(...parts: string[]) {
-  return 'bot:' + createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  return 'bot:' + digest(parts);
 }
 
 export function serviceBase(value: unknown, label: string) {

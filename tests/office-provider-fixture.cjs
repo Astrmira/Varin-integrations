@@ -60,9 +60,14 @@ module.exports = async function officeProvider(url, init) {
       return Response.json({ value: items, '@odata.deltaLink': pathFor + '/me/mailFolders/inbox/messages/delta?%24deltatoken=new' });
     }
     if (path.endsWith('/calendarView/delta')) {
+      const now = Date.now(), day = 86_400_000;
+      if (!url.searchParams.has('$deltatoken')) {
+        const start = Date.parse(url.searchParams.get('startDateTime')), end = Date.parse(url.searchParams.get('endDateTime'));
+        assert.ok(start < now && end > now + 80 * day, 'Outlook should watch a moving window when dates are left blank.');
+      }
       const value = microsoftCalendar ? [] : [{ id: 'outlook-event', '@odata.etag': 'W/"outlook-event-fixture"', subject: 'Fixture Outlook calendar change',
-        lastModifiedDateTime: new Date(Date.now() + 1000).toISOString(), start: { dateTime: '2027-12-03T08:00:00', timeZone: 'UTC' },
-        end: { dateTime: '2027-12-03T09:00:00', timeZone: 'UTC' } }];
+        lastModifiedDateTime: new Date(now + 1000).toISOString(), start: { dateTime: new Date(now + day).toISOString(), timeZone: 'UTC' },
+        end: { dateTime: new Date(now + day + 3_600_000).toISOString(), timeZone: 'UTC' } }];
       microsoftCalendar = true;
       return Response.json({ value, '@odata.deltaLink': pathFor + '/me/calendarView/delta?%24deltatoken=new' });
     }

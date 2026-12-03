@@ -1,6 +1,6 @@
 import { defineSettingsPageMount, defineSurfaceExtension } from '@varin/extension-sdk';
-import type { VarinExtensionStaticContribution } from '@varin/extension-contract';
-import { announce, button, element, external, hostClient, label, panel, text, trigger, type ConnectionView } from './surface.js';
+import type { VarinExtensionStaticContribution, VarinSettingsPageMountPropsV1 } from '@varin/extension-contract';
+import { announce, button, element, external, hostClient, label, panel, removeConnectionButton, text, trigger, type ConnectionView } from './surface.js';
 import './settings.css';
 
 type Localized = [english: string, chinese: string];
@@ -14,12 +14,12 @@ type Options = {
   secretLabel?: string;
   fields?: SettingFields;
   guide: string;
-  conversationModes?: boolean;
+  choice?: { key: string; label: Localized; values: Record<string, Localized> };
   connectedMessage?: Localized;
-  mcpPreset?: { catalogId: string; config: object; title: Localized; instructions: Localized };
+  extra?: (props: VarinSettingsPageMountPropsV1) => HTMLElement | undefined;
 };
 
-export function enterpriseSettings(id: string, contributions: unknown[], options: Options) {
+export function connectionSettings(id: string, contributions: unknown[], options: Options) {
   return defineSurfaceExtension(context => {
     const host = hostClient(context, `${id}.connection`);
     context.contribute(contributions[0] as VarinExtensionStaticContribution, defineSettingsPageMount((container, mount) => {
@@ -42,49 +42,22 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
       connect.type = 'submit';
       form.append(label(text('Connection name', '连接名称'), name));
       for (const { control, field } of inputs) form.append(label(typeof field.label === 'string' ? field.label : text(...field.label), control));
-      const mode = options.conversationModes ? element('select') : undefined;
-      if (mode) {
-        for (const [value, title] of [['chat', text('Private chats and groups', '私聊和群聊')], ['guild', text('Public guild channels', '公开频道')]]) {
-          const option = element('option', title);
-          option.value = value!;
-          mode.append(option);
+      const choice = options.choice ? element('select') : undefined;
+      if (choice && options.choice) {
+        for (const [value, title] of Object.entries(options.choice.values)) {
+          const option = element('option', text(...title));
+          option.value = value;
+          choice.append(option);
         }
-        form.append(label(text('Conversation type', '会话类型'), mode));
+        form.append(label(text(...options.choice.label), choice));
       }
       form.append(connect);
       setup.append(element('h3', text('Add a connection', '添加连接')),
         external(text('Platform setup guide', '平台配置指南'), options.guide), form);
       const list = element('section', undefined, 'vi-list');
       root.append(setup, list);
-      if (options.mcpPreset && mount.props.openMcpCatalog) {
-        const target = options.mcpPreset.catalogId;
-        const section = element('section', undefined, 'vi-card');
-        section.append(element('p', text('Search code and read repository discussions with the official MCP integration.',
-          '可通过官方 MCP 搜索代码并阅读仓库讨论。'), 'vi-muted'),
-        button(text('Open official MCP integration', '打开官方 MCP 集成'), () => mount.props.openMcpCatalog?.(target), true));
-        root.append(section);
-      } else if (options.mcpPreset) {
-        const preset = options.mcpPreset;
-        const section = element('section', undefined, 'vi-card');
-        const preview = element('textarea');
-        preview.readOnly = true;
-        preview.hidden = true;
-        preview.setAttribute('aria-label', text(...preset.title));
-        const copy = button(text(...preset.title), () => trigger(mount.signal, status, copy, async () => {
-          const config = JSON.stringify(preset.config, null, 2);
-          try {
-            await navigator.clipboard.writeText(config);
-            announce(status, text('Copied. Paste into Varin’s MCP configuration.', '已复制。把配置粘贴到 Varin 的 MCP 设置。'));
-          } catch {
-            preview.value = config;
-            preview.hidden = false;
-            preview.focus();
-            preview.select();
-          }
-        }));
-        section.append(element('p', text(...preset.instructions), 'vi-muted'), copy, preview);
-        root.append(section);
-      }
+      const extra = options.extra?.(mount.props);
+      if (extra) root.append(extra);
 
       async function refresh() {
         const rows = await host<ConnectionView[]>('status');
@@ -108,6 +81,7 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
             actions.append(check, disconnect);
             card.append(actions);
           }
+          if (!row.connected) card.append(removeConnectionButton(mount.signal, status, () => host('remove', row.connectionId), refresh));
           list.append(card);
         }
       }
@@ -115,7 +89,7 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
         event.preventDefault();
         trigger(mount.signal, status, connect, async () => {
           await host('connect', { displayName: name.value.trim(), ...Object.fromEntries(inputs.map(({ control, field }) => [field.key, control.value.trim()])),
-            ...(mode?.value === 'guild' && { channelMode: 'guild' }) });
+            ...(choice && options.choice && { [options.choice.key]: choice.value }) });
           for (const { control } of inputs) if (control.type === 'password') control.value = '';
           await refresh();
           announce(status, text(...(options.connectedMessage ?? ['Connected. Add a watch in Bot → Schedules & Watches to receive messages.',

@@ -3,6 +3,7 @@ import { messageParts, type NativeReads } from '../../../shared/message-delivery
 import { record, string } from '../../../shared/host.js';
 import { attachmentUrl, eventFile, fields, providerTime } from '../../../shared/provider-network.js';
 import { encode, Graph, GraphError, rows } from './graph.js';
+import { dispatchPreparationCause } from '../../../shared/provider-error.js';
 
 const attachmentsType = '#microsoft.graph.fileAttachment';
 const recipients = (input: unknown) => {
@@ -147,7 +148,7 @@ export class Outlook extends Graph {
       if (response.status !== 202) throw new Error('Microsoft Graph did not confirm submission.');
       return { status: 'applied', data: { delivery: 'request_accepted', messageId: draftId } };
     } catch (error) {
-      const definitive = error instanceof GraphError && error.status < 500;
+      const definitive = dispatchPreparationCause(error) !== undefined || error instanceof GraphError && error.rejected;
       if (sending && !definitive) return { status: 'unknown', data: { delivery: 'outcome_unknown', messageId: draftId!,
         message: 'Read this message by ID to check whether Outlook moved it from Drafts to Sent Items before sending again.' } };
       if (draftId) return { status: 'partial', data: { delivery: 'draft_saved', messageId: draftId,

@@ -74,6 +74,7 @@ export default defineHostExtension(context => {
     },
     test: async ([id], call) => { await verify(await accounts.resolve(call, id), call.signal); return null; },
     disconnect: ([id], call) => accounts.disconnect(call, id),
+    remove: ([id], call) => accounts.remove(call, id),
     receive: async ([raw], call) => {
       const params = raw as unknown as VarinEventReceiveRequest, owner = eventReceiver(call.capabilities);
       await owner.assertActive();

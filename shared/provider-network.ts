@@ -1,5 +1,5 @@
 import { readJson, record, safeFilename } from './host.js';
-import { ProviderFailure } from './message-delivery.js';
+import { ProviderFailure, rejectedHttpStatus } from './provider-error.js';
 import type { VarinEventFile } from '@varin/extension-sdk';
 
 export function fields(value: unknown): Record<string, unknown> {
@@ -35,7 +35,7 @@ export async function apiJson(provider: string, response: Response) {
     const reason = response.status === 401 ? 'Check the configured app credential.'
       : response.status === 403 ? 'Check the bot permissions and its access to the destination.' : 'The provider declined the request.';
     throw new ProviderFailure(`${provider}: ${reason}`, response.status, typeof code === 'string' || typeof code === 'number' ? code : undefined,
-      response.status < 500);
+      rejectedHttpStatus(response.status) || response.ok);
   }
   return body;
 }

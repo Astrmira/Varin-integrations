@@ -65,4 +65,13 @@ export function hostClient(context: VarinManagedSurfaceContext, id: string) {
   return async <T>(method: string, ...args: JsonValue[]): Promise<T> => api[method]!(...args) as Promise<T>;
 }
 
+export function removeConnectionButton(signal: AbortSignal, status: HTMLElement, remove: () => Promise<unknown>, refresh: () => Promise<void>) {
+  const control = button(text('Remove connection', '删除连接'), () => trigger(signal, status, control, async () => {
+    await remove();
+    await refresh();
+    if (!signal.aborted) announce(status, text('Connection removed.', '连接已删除。'));
+  }));
+  return control;
+}
+
 export interface ConnectionView { connectionId: string; displayName: string; connected: boolean }

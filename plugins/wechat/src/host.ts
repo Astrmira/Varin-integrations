@@ -3,7 +3,8 @@ import QRCode from 'qrcode';
 import { parseVarinExtensionManifest, type JsonValue, type VarinEventReceiveRequest } from '@varin/extension-contract';
 import { credentialNamespace, credentials, defineHostExtension, eventReceiver, type VarinHostServiceInvocationContext, type VarinToolEffectReport } from '@varin/extension-sdk';
 import source from '../varin.extension.json' with { type: 'json' };
-import { connectionDocument, record, service, string, writeConnection } from '../../../shared/host.js';
+import { disconnectConnection, record, removeConnection, saveKeyConnection, service, string } from '../../../shared/host.js';
+import { connectionKey } from '../../../shared/bot-configuration.js';
 import { messageParts, sendParts } from '../../../shared/message-delivery.js';
 import { messagingTools } from '../../../shared/messaging-host.js';
 import { beginQR, pollQR, WeChatClient, WeChatError, type Bot, type QR } from './ilink.js';
@@ -87,9 +88,8 @@ export default defineHostExtension(context => {
         }
         if (step.status === 'confirmed') {
           const { bot } = step;
-          const connectionId = 'bot:' + createHash('sha256').update(JSON.stringify([bot.botId, bot.peerId])).digest('hex');
-          await writeConnection(await connectionDocument(context, call.capabilities), connectionId, { displayName: current.displayName });
-          await credentials(call.capabilities, connectionId).put(JSON.stringify(bot));
+          const connectionId = connectionKey(bot.botId, bot.peerId);
+          await saveKeyConnection(context, call.capabilities, connectionId, { displayName: current.displayName }, JSON.stringify(bot));
           expired.delete(tokenIdentity(bot));
           await pending.remove();
           return { status: step.status };
@@ -106,10 +106,8 @@ export default defineHostExtension(context => {
       });
       return null;
     },
-    disconnect: async ([raw], call) => {
-      await credentials(call.capabilities, string(raw, 'Connection')).remove();
-      return null;
-    },
+    disconnect: ([id], call) => disconnectConnection(context, call.capabilities, id),
+    remove: ([id], call) => removeConnection(context, call.capabilities, id),
     receive: async ([raw], call) => {
       const request = raw as unknown as VarinEventReceiveRequest;
       const receiver = eventReceiver(call.capabilities);

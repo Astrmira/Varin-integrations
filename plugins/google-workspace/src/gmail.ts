@@ -1,13 +1,16 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { VarinEventReceipt, VarinEventBatch, VarinIncomingEvent, VarinEventFile } from '@varin/extension-contract';
 import { readJson, record, safeFilename, string } from '../../../shared/host.js';
+import { ProviderFailure, retryDelay } from '../../../shared/provider-error.js';
 
 // Polling is for personal inbox watches. The provider cursor advances only after Native accepts the page.
 const normalInterval = 60_000;
 const root = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-export class GmailError extends Error {
-  constructor(readonly status: number, readonly retryAfter?: number) { super(`Gmail request failed (HTTP ${status}).`); }
+export class GmailError extends ProviderFailure {
+  constructor(status: number, retryAfter?: number) {
+    super(`Gmail request failed (HTTP ${status}).`, status, undefined, undefined, retryAfter);
+  }
 }
 
 export class GmailClient {
@@ -16,9 +19,7 @@ export class GmailClient {
   async request(path: string, signal: AbortSignal): Promise<Record<string, unknown>> {
     const response = await this.fetch(`${root}${path}`, { headers: { Authorization: `Bearer ${this.token}` }, redirect: 'error', signal });
     if (!response.ok) {
-      const wait = response.headers.get('retry-after');
-      const retryAfter = wait === null ? undefined : /^\d+$/.test(wait) ? Number(wait) * 1_000 : Date.parse(wait) - Date.now();
-      throw new GmailError(response.status, Number.isFinite(retryAfter) && retryAfter! > 0 ? retryAfter : undefined);
+      throw new GmailError(response.status, retryDelay(response.headers.get('retry-after')));
     }
     return readJson(response);
   }

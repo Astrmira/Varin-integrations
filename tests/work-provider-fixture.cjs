@@ -22,15 +22,19 @@ async function provider(url, init) {
     if (resource === repository) return Response.json({ id: 176, full_name: 'fixture-team/fixture-project', default_branch: 'main',
       html_url: 'https://github.com/fixture-team/fixture-project' });
     if (resource === '/user') return Response.json({ id: 103 });
-    if (resource === repository + '/issues') {
+    if (resource === repository + '/issues/comments') {
       issueAt ??= new Date(Math.ceil((Date.now() + 1000) / 1000) * 1000);
-      return Response.json(issueAt.getTime() > Date.now() ? [] : [{ id: 42, number: 42, state: 'open', title: caption,
-        body: 'Link the source, create a task and comment on this issue.', html_url: issueUrl, updated_at: issueAt.toISOString(),
-        user: { login: 'fixture-owner' } }]);
+      return Response.json(issueAt.getTime() > Date.now() ? [] : [{ id: 41, issue_url: 'https://api.github.com' + repository + '/issues/42',
+        html_url: issueUrl + '#issuecomment-41', updated_at: issueAt.toISOString(), user: { id: 77, login: 'teammate' },
+        body: caption + '\n\nLink the source, create a task and comment on this issue.' }]);
     }
+    if (resource === repository + '/issues') return Response.json([]);
+    if (resource === repository + '/issues/42') return Response.json({ id: 42, number: 42, state: 'open', title: 'Parser work',
+      html_url: issueUrl, updated_at: new Date(issueAt.getTime() - 60_000).toISOString(), user: { login: 'fixture-owner' } });
     if (resource === repository + '/issues/42/comments' && init.method === 'POST') {
       await log('github-comment', JSON.parse(init.body));
-      return Response.json({ html_url: issueUrl + '#issuecomment-1' }, { status: 201 });
+      return Response.json({ id: 1, html_url: issueUrl + '#issuecomment-1', body: JSON.parse(init.body).body,
+        updated_at: new Date().toISOString(), user: { id: 103, login: 'fixture-owner' } }, { status: 201 });
     }
     throw new Error('Unexpected GitHub fixture request: ' + resource);
   }

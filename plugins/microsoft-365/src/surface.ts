@@ -1,6 +1,6 @@
 import { defineSettingsPageMount, defineSurfaceExtension } from '@varin/extension-sdk';
 import type { VarinCredentialAuthorizationState, VarinExtensionStaticContribution } from '@varin/extension-contract';
-import { announce, button, element, external, hostClient, label, panel, text, trigger, type ConnectionView } from '../../../shared/surface.js';
+import { announce, button, element, external, hostClient, label, panel, removeConnectionButton, text, trigger, type ConnectionView } from '../../../shared/surface.js';
 import manifest from '../varin.extension.json' with { type: 'json' };
 import '../../../shared/settings.css';
 
@@ -21,7 +21,8 @@ export default defineSurfaceExtension(context => {
     }
     const range = element('section', undefined, 'vi-form');
     range.append(element('h3', text('Calendar watch range (optional)', '日历关注范围（可选）')),
-      element('p', text('Choose a start and end date to watch changes in your primary calendar.', '选择起止日期，关注主日历在此范围内的变化。'), 'vi-muted'),
+      element('p', text('Leave dates blank to follow your primary calendar in a moving window, from about 30 days back to 90 days ahead. Enter both dates for a fixed period.',
+        '留空时关注主日历，范围随时间滚动，约为过去 30 天到未来 90 天。也可以填写起止日期来关注固定时段。'), 'vi-muted'),
       label(text('Watch start date', '关注开始日期'), start), label(text('Watch end date', '关注结束日期'), end));
     product.onchange = () => {
       range.style.display = ['mail', 'drive'].includes(product.value) ? 'none' : '';
@@ -95,6 +96,7 @@ export default defineSurfaceExtension(context => {
           const retry = button(text('Authorize', '授权'), () => trigger(mount.signal, status, retry, () => authorize(entry.connectionId)));
           actions.append(retry);
         }
+        if (!entry.connected) actions.append(removeConnectionButton(mount.signal, status, () => host('remove', entry.connectionId), refresh));
         list.append(row);
       }
     }

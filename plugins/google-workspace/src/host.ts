@@ -3,7 +3,8 @@ import { parseVarinExtensionManifest, type VarinCredentialAuthenticationCall, ty
 import { assertCredentialAuthentication, credentials, defineHostExtension, eventReceiver, provideTool,
   type VarinHostServiceInvocationContext } from '@varin/extension-sdk';
 import source from '../varin.extension.json' with { type: 'json' };
-import { connectionDocument, connectionEntries, publicConnections, record, service, string, writeConnection } from '../../../shared/host.js';
+import { connectionDocument, connectionEntries, disconnectConnection, publicConnections, record, removeConnection,
+  saveKeyConnection, service, string } from '../../../shared/host.js';
 import { authenticateGoogle, googleDesktopClient } from './oauth.js';
 import { GmailClient, watchInbox } from './gmail.js';
 import { calendarInfo, calendarScope, watchCalendar } from './calendar.js';
@@ -14,6 +15,7 @@ const manifest = parseVarinExtensionManifest(source);
 const accountService = service(manifest, 'connection');
 const adapter = { serviceId: accountService.id, version: accountService.version, provider: 'google' };
 const clientKey = (connection: string) => `client:${connection}`;
+const kindFor = (settings: Record<string, unknown>) => settings.driveFolder ? 'drive' : settings.calendar ? 'calendar' : 'gmail';
 
 async function accessToken(call: VarinHostServiceInvocationContext, id: string, account?: string) {
   const value = await credentials(call.capabilities, id, account).resolve(adapter);
@@ -22,7 +24,10 @@ async function accessToken(call: VarinHostServiceInvocationContext, id: string, 
 }
 
 export default defineHostExtension(context => {
-  const accounts = async (call: VarinHostServiceInvocationContext) => publicConnections(await connectionDocument(context, call.capabilities), call.capabilities);
+  const accounts = async (call: VarinHostServiceInvocationContext) => {
+    const doc = await connectionDocument(context, call.capabilities), entries = connectionEntries(doc);
+    return (await publicConnections(doc, call.capabilities)).map(entry => ({ ...entry, kind: kindFor(fields(entries[entry.connectionId])) }));
+  };
   const settings = async (call: VarinHostServiceInvocationContext, id: string) =>
     fields(connectionEntries(await connectionDocument(context, call.capabilities))[id]);
   const driveClient = async (call: VarinHostServiceInvocationContext, raw: unknown) => {
@@ -30,8 +35,7 @@ export default defineHostExtension(context => {
     return new Drive(string(config.driveFolder, 'Configured Google Drive folder'), await accessToken(call, id));
   };
   provideTool(context, service(manifest, 'drive_accounts'), async (_input, call) => {
-    const entries = connectionEntries(await connectionDocument(context, call.capabilities));
-    return (await accounts(call)).filter(row => row.connected && typeof fields(entries[row.connectionId]).driveFolder === 'string');
+    return (await accounts(call)).filter(row => row.connected && row.kind === 'drive').map(({ kind: _kind, ...entry }) => entry);
   });
   provideTool(context, service(manifest, 'drive_list'), async (raw, call) => {
     const input = record(raw), drive = await driveClient(call, input.connectionId);
@@ -54,14 +58,10 @@ export default defineHostExtension(context => {
   };
 
   context.services.provide(accountService, {
-    status: async (_args, call) => accounts(call),
+    status: (_args, call) => accounts(call),
     connections: async ([raw], call) => {
-      const entries = connectionEntries(await connectionDocument(context, call.capabilities));
-      const calendar = record(raw).sourceId === 'google-calendar';
-      return (await accounts(call)).filter(entry => {
-        const value = fields(entries[entry.connectionId]);
-        return entry.connected && !value.driveFolder && Boolean(value.calendar) === calendar;
-      })
+      const kind = record(raw).sourceId === 'google-calendar' ? 'calendar' : 'gmail';
+      return (await accounts(call)).filter(entry => entry.connected && entry.kind === kind)
         .map(({ connectionId, displayName }) => ({ connectionId, displayName }));
     },
     connect: async ([raw], call) => {
@@ -71,11 +71,10 @@ export default defineHostExtension(context => {
       const app = googleDesktopClient(input.client);
       const isCalendar = input.kind === 'calendar', calendar = typeof input.calendar === 'string' && input.calendar.trim() || 'primary';
       const driveFolder = input.kind === 'drive' ? driveFolderId(input.driveFolder) : undefined;
-      const connectionId = (driveFolder ? 'drive:' : isCalendar ? 'calendar:' : 'inbox:') + randomUUID();
-      const doc = await connectionDocument(context, call.capabilities);
-      await writeConnection(doc, connectionId, { displayName: label,
-        ...(driveFolder ? { driveFolder } : isCalendar ? { calendar } : originalsLabel ? { originalsLabel } : {}) });
-      await credentials(call.capabilities, clientKey(connectionId)).put(JSON.stringify(app));
+      const connectionId = randomUUID();
+      await saveKeyConnection(context, call.capabilities, connectionId, { displayName: label,
+        ...(driveFolder ? { driveFolder } : isCalendar ? { calendar } : originalsLabel ? { originalsLabel } : {}) },
+        JSON.stringify(app), clientKey(connectionId));
       return { connectionId, displayName: label, connected: false };
     },
     authorize: async ([id], call) => (await credentials(call.capabilities, string(id, 'Connection')).start(adapter)) as unknown as JsonValue,
@@ -110,9 +109,10 @@ export default defineHostExtension(context => {
     },
     disconnect: async ([id], call) => {
       // Keep the saved client configuration so the same watch can reconnect using its original identity.
-      await credentials(call.capabilities, string(id, 'Connection')).remove();
+      await disconnectConnection(context, call.capabilities, id);
       return { connected: false };
     },
+    remove: ([id], call) => removeConnection(context, call.capabilities, id, clientKey),
     receive: async ([raw], call) => {
       const request = raw as unknown as VarinEventReceiveRequest;
       const receiver = eventReceiver(call.capabilities);
