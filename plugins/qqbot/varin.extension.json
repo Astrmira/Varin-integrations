@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.qqbot",
+  "displayName": "QQ Bot",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {
+    "description": "Connect an official QQ bot for private, group and public guild channel messages and task results.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": ["QQ Bot","Messaging","Bot"]
+  },
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [
+      {
+        "id": "astrmira.qqbot.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": ["application-startup"],
+        "supports": ["desktop","mobile","web"]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": ["extension-storage","varin.credentials","varin.events","runtime.tools","varin.deferred-effects"]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.qqbot.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {"inputSchema":true,"outputSchema":true},
+            "connect": {"inputSchema":true,"outputSchema":true},
+            "test": {"inputSchema":true,"outputSchema":true},
+            "disconnect": {"inputSchema":true,"outputSchema":true},
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {"sourceId":{"type":"string","minLength":1}},
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {"type":["string","null"]}
+                },
+                "required": ["sourceId","connectionId","accountId","cursor"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1},
+                  "chatType": {"enum":["direct","group","channel"]}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "QQ Bot messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": ["stream"],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1},
+                    "chatType": {"enum":["direct","group","channel"]}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.qqbot.accounts",
+        "version": 1,
+        "tool": {
+          "name": "qqbot_accounts",
+          "description": "List connected QQ Bot bots.",
+          "inputSchema": {"type":"object","properties":{},"additionalProperties":false},
+          "outputSchema": true,
+          "completion": "result",
+          "operation": "read"
+        }
+      },
+      {
+        "id": "astrmira.qqbot.send",
+        "version": 1,
+        "tool": {
+          "name": "qqbot_send",
+          "description": "Send exact text through QQ Bot. To reply, copy the incoming event’s replyTarget.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Original direct user, group open ID, or public channel ID."
+                  },
+                  "chatType": {"enum":["direct","group","channel"]},
+                  "messageId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Original QQ message ID from the event, when replying."
+                  }
+                },
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "connectionId": {"type":"string","minLength":1},
+              "text": {"type":"string","minLength":1}
+            },
+            "required": ["target","connectionId","text"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "result",
+          "operation": "effect",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.qqbot.delivery",
+        "version": 1,
+        "tool": {
+          "name": "qqbot_deliver",
+          "description": "Return the final answer and selected results to QQ Bot after the task succeeds. Use the incoming event’s replyTarget.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Original direct user, group open ID, or public channel ID."
+                  },
+                  "chatType": {"enum":["direct","group","channel"]},
+                  "messageId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Original QQ message ID from the event, when replying."
+                  }
+                },
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {"credentials":"required","includeReply":true,"artifacts":"selected"}
+        }
+      },
+      {
+        "id": "astrmira.qqbot.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "qqbot_deliver_artifacts",
+          "description": "Send selected files or history items to QQ Bot after the task succeeds. Include their references in delivery.artifacts.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Original direct user, group open ID, or public channel ID."
+                  },
+                  "chatType": {"enum":["direct","group","channel"]},
+                  "messageId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Original QQ message ID from the event, when replying."
+                  }
+                },
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {"credentials":"required","includeReply":false,"artifacts":"selected"}
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [{"id":"astrmira.qqbot.connection","version":1,"realms":["surface"],"binding":"single"}]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.qqbot.settings-page",
+      "entrypoint": "astrmira.qqbot.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": ["desktop","mobile","web"],
+      "title": "QQ Bot",
+      "data": {"slug":"qqbot","title":"QQ Bot","group":"connections","primary":true}
+    }
+  ]
+}

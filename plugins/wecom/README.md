@@ -1,0 +1,9 @@
+# WeCom
+
+1. In WeCom, create an intelligent bot with API mode and a long connection. In **Varin Settings → WeCom**, enter its Bot ID and Secret. Use one receiving Host per bot. Checking the connection opens a brief authenticated subscription when no watch is connected on this Host, so stop the previous receiver before moving the bot. See the [WeCom long-connection reference](https://developer.work.weixin.qq.com/document/path/101463) and [official Node SDK protocol](https://github.com/WecomTeam/aibot-node-sdk).
+2. In your Varin Bot’s **Schedules & Watches**, choose **WeCom messages** and the connection. Filter by chat or authenticated sender as needed. Choose **Keep watching** and optionally create a Bot conversation for each incoming source chat to continue later work there.
+3. Send a private message or mention the bot in a group. Text, mixed text and images, original files, videos, and the provider’s available voice transcription enter Varin. Add instructions to use `wecom_deliver` with the incoming event’s `replyTarget` and connection to return the final answer and selected files to the same chat.
+
+`wecom_send` sends text. `wecom_deliver_artifacts` sends selected files or history without the final answer. WeCom sends on the same authenticated socket as the watch; keep the watch active until delivery completes. A provider acceptance records a receipt. A disconnected socket during a send can leave an uncertain outcome.
+
+Files use WeCom’s authenticated media upload and are delivered as original files. If a signed download expired, the event identifies the missing original. Receiving is realtime; reconnecting records a new coverage boundary. When WeCom reports that another receiver displaced this Host, stop the competing receiver and use **Check connection** before resuming the watch.

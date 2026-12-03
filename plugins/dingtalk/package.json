@@ -1,0 +1,15 @@
+{
+  "name": "@astrmira/varin-dingtalk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Connect a DingTalk Stream bot for direct and group requests, original files, and task results.",
+  "license": "AGPL-3.0-only",
+  "files": ["dist","varin.extension.json","README.md"],
+  "varin": {
+    "build": {
+      "entrypoints": {"host":{"source":"src/host.ts"},"astrmira.dingtalk.settings":{"source":"src/surface.ts"}}
+    }
+  },
+  "engines": {"node":">=22.19.0"}
+}

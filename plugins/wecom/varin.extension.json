@@ -1,0 +1,227 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.wecom",
+  "displayName": "WeCom",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {
+    "description": "Connect a WeCom intelligent bot for private and group messages, original files, and task results.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": ["WeCom","Messaging","Bot"]
+  },
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [
+      {
+        "id": "astrmira.wecom.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": ["application-startup"],
+        "supports": ["desktop","mobile","web"]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": ["extension-storage","varin.credentials","varin.events","runtime.tools","varin.deferred-effects"]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.wecom.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {"inputSchema":true,"outputSchema":true},
+            "connect": {"inputSchema":true,"outputSchema":true},
+            "test": {"inputSchema":true,"outputSchema":true},
+            "disconnect": {"inputSchema":true,"outputSchema":true},
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {"sourceId":{"type":"string","minLength":1}},
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {"type":["string","null"]}
+                },
+                "required": ["sourceId","connectionId","accountId","cursor"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1},
+                  "chatType": {"enum":["single","group"]}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "WeCom messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": ["stream"],
+                "recovery": "realtime",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1},
+                    "chatType": {"enum":["single","group"]}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.wecom.accounts",
+        "version": 1,
+        "tool": {
+          "name": "wecom_accounts",
+          "description": "List connected WeCom bots.",
+          "inputSchema": {"type":"object","properties":{},"additionalProperties":false},
+          "outputSchema": true,
+          "completion": "result",
+          "operation": "read"
+        }
+      },
+      {
+        "id": "astrmira.wecom.send",
+        "version": 1,
+        "tool": {
+          "name": "wecom_send",
+          "description": "Send exact text through WeCom. To reply, copy the incoming event’s replyTarget.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "WeCom group chat ID or user ID from the incoming event."
+                  }
+                },
+                "required": ["chatId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "connectionId": {"type":"string","minLength":1},
+              "text": {"type":"string","minLength":1}
+            },
+            "required": ["target","connectionId","text"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "result",
+          "operation": "effect",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.wecom.delivery",
+        "version": 1,
+        "tool": {
+          "name": "wecom_deliver",
+          "description": "Return the final answer and selected results to WeCom after the task succeeds. Use the incoming event’s replyTarget.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "WeCom group chat ID or user ID from the incoming event."
+                  }
+                },
+                "required": ["chatId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {"credentials":"required","includeReply":true,"artifacts":"selected"}
+        }
+      },
+      {
+        "id": "astrmira.wecom.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "wecom_deliver_artifacts",
+          "description": "Send selected files or history items to WeCom after the task succeeds. Include their references in delivery.artifacts.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "WeCom group chat ID or user ID from the incoming event."
+                  }
+                },
+                "required": ["chatId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {"credentials":"required","includeReply":false,"artifacts":"selected"}
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [{"id":"astrmira.wecom.connection","version":1,"realms":["surface"],"binding":"single"}]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.wecom.settings-page",
+      "entrypoint": "astrmira.wecom.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": ["desktop","mobile","web"],
+      "title": "WeCom",
+      "data": {"slug":"wecom","title":"WeCom","group":"connections","primary":true}
+    }
+  ]
+}

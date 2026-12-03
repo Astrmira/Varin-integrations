@@ -8,6 +8,9 @@ Official integrations for [Varin](https://github.com/Astrmira/Varin). Each plugi
 | [Google Workspace](plugins/google-workspace/README.md) | Official Workspace MCP presets, plus a separately authorized Gmail inbox event source. |
 | [Telegram](plugins/telegram/README.md) | Bot API private and group messages, original files, topic routing, and task results in the same chat. |
 | [WeChat](plugins/wechat/README.md) | iLink QR pairing, ClawBot private messages and original files, and replies within the platform’s delivery conditions. |
+| [WeCom](plugins/wecom/README.md) | Intelligent bot long connection, private and group messages, and original-file delivery over the same connection. |
+| [DingTalk](plugins/dingtalk/README.md) | Enterprise bot Stream callbacks and original files, with results returned through the robot messaging API. |
+| [QQ Bot](plugins/qqbot/README.md) | Official Gateway sessions, private and group file transfer, and text and images in public guild channels. |
 
 Install an archive in Settings → Plugins, review the requested capabilities, enable the plugin, then open its settings under Connections. Configure the relevant Bot watch from Schedules & Watches. The selected Varin Host owns credentials, event cursors, task routing and delivery receipts. A phone or browser can configure that same Host.
 
@@ -34,7 +37,7 @@ The compatibility range targets the 0.9.58 Host with the deferred-effect and dur
 
 ## Provider acceptance
 
-`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into an isolated local Host and uses simulated provider responses. Use `npm run test:browser -- messaging` for the Telegram and WeChat checks. Set `VARIN_SOURCE` to select another Varin source and build directory.
+`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into an isolated local Host and uses simulated provider responses. Use `npm run test:browser -- messaging` for the Telegram and WeChat checks, or `npm run test:browser -- enterprise` for WeCom, DingTalk and QQ Bot. Set `VARIN_SOURCE` to select another Varin source and build directory.
 
 Test through an installed archive on desktop and mobile. In a Feishu tenant, connect the bot, bind one sender and conversation, send a real file, continue the same task, and return the result to the same conversation. In Google, sign in separately to the selected Workspace endpoints and the optional Gmail watch. Read a mail thread, create a draft, handle an original-operation approval, and observe one new inbox event. Interrupt the connection and repeat a delivery event to exercise recovery and deduplication. A provider response that lacks a delivery receipt remains uncertain.
 

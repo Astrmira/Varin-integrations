@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.dingtalk",
+  "displayName": "DingTalk",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {
+    "description": "Connect a DingTalk Stream bot for direct and group requests, original files, and task results.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": ["DingTalk","Messaging","Bot"]
+  },
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [
+      {
+        "id": "astrmira.dingtalk.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": ["application-startup"],
+        "supports": ["desktop","mobile","web"]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": ["extension-storage","varin.credentials","varin.events","runtime.tools","varin.deferred-effects"]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.dingtalk.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {"inputSchema":true,"outputSchema":true},
+            "connect": {"inputSchema":true,"outputSchema":true},
+            "test": {"inputSchema":true,"outputSchema":true},
+            "disconnect": {"inputSchema":true,"outputSchema":true},
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {"sourceId":{"type":"string","minLength":1}},
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {"type":["string","null"]}
+                },
+                "required": ["sourceId","connectionId","accountId","cursor"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1},
+                  "chatType": {"enum":["direct","group"]}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "DingTalk messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": ["stream"],
+                "recovery": "realtime",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1},
+                    "chatType": {"enum":["direct","group"]}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.dingtalk.accounts",
+        "version": 1,
+        "tool": {
+          "name": "dingtalk_accounts",
+          "description": "List connected DingTalk bots.",
+          "inputSchema": {"type":"object","properties":{},"additionalProperties":false},
+          "outputSchema": true,
+          "completion": "result",
+          "operation": "read"
+        }
+      },
+      {
+        "id": "astrmira.dingtalk.send",
+        "version": 1,
+        "tool": {
+          "name": "dingtalk_send",
+          "description": "Send exact text through DingTalk. To reply, copy the incoming event’s replyTarget.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "DingTalk group open conversation ID or private staff ID from the incoming event."
+                  },
+                  "chatType": {"enum":["direct","group"]}
+                },
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "connectionId": {"type":"string","minLength":1},
+              "text": {"type":"string","minLength":1}
+            },
+            "required": ["target","connectionId","text"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "result",
+          "operation": "effect",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.dingtalk.delivery",
+        "version": 1,
+        "tool": {
+          "name": "dingtalk_deliver",
+          "description": "Return the final answer and selected results to DingTalk after the task succeeds. Use the incoming event’s replyTarget.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "DingTalk group open conversation ID or private staff ID from the incoming event."
+                  },
+                  "chatType": {"enum":["direct","group"]}
+                },
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {"credentials":"required","includeReply":true,"artifacts":"selected"}
+        }
+      },
+      {
+        "id": "astrmira.dingtalk.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "dingtalk_deliver_artifacts",
+          "description": "Send selected files or history items to DingTalk after the task succeeds. Include their references in delivery.artifacts.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "DingTalk group open conversation ID or private staff ID from the incoming event."
+                  },
+                  "chatType": {"enum":["direct","group"]}
+                },
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {"credentials":"required","includeReply":false,"artifacts":"selected"}
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [{"id":"astrmira.dingtalk.connection","version":1,"realms":["surface"],"binding":"single"}]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.dingtalk.settings-page",
+      "entrypoint": "astrmira.dingtalk.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": ["desktop","mobile","web"],
+      "title": "DingTalk",
+      "data": {"slug":"dingtalk","title":"DingTalk","group":"connections","primary":true}
+    }
+  ]
+}

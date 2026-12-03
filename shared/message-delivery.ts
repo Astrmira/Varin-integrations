@@ -33,14 +33,17 @@ export async function mediaBytes(ref: string, reads: NativeReads, signal: AbortS
 
 export type Message = { text: string } | { bytes: Buffer; filename: string; mimeType: string };
 
-export async function* messageParts(parts: readonly VarinDeferredEffectPart[], limit: number, signal: AbortSignal, reads?: NativeReads): AsyncGenerator<Message> {
+export async function* messageParts(parts: readonly VarinDeferredEffectPart[], limit: number, signal: AbortSignal, reads?: NativeReads,
+  measure: (character: string) => number = character => character.length): AsyncGenerator<Message> {
   const attached = new Set<string>();
   for (const part of parts) {
     if (part.kind === 'text') {
-      let text = '';
+      let text = '', size = 0;
       for (const character of part.text) {
-        if (text.length + character.length > limit) { yield { text }; text = ''; }
+        const width = measure(character);
+        if (size + width > limit) { yield { text }; text = ''; size = 0; }
         text += character;
+        size += width;
       }
       if (text) yield { text };
     } else if (reads && part.kind === 'attachment' && !attached.has(part.attachment.ref)) {
