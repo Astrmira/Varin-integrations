@@ -498,6 +498,7 @@ try {
       assert.ok(task.args.description.includes(work.issueUrl));
       assert.match(note.insert_content.content, /todoist.com\/app\/task\/parser-task/);
       assert.equal(comment.body.split('\n\n')[0], work.finalAnswer);
+      assert.equal((await arrange('occurrences', { followupId: watch.id })).occurrences.length, 1);
     } catch (error) {
       const thread = await nativePost('/api/threads/snapshot', entry).catch(() => null);
       console.error(JSON.stringify({ workModelCalls, lastWorkTool, log: await readLog(workLog), thread,

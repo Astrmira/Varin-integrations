@@ -28,9 +28,11 @@ async function provider(url, init) {
         html_url: issueUrl + '#issuecomment-41', updated_at: issueAt.toISOString(), user: { id: 77, login: 'teammate' },
         body: caption + '\n\nLink the source, create a task and comment on this issue.' }]);
     }
-    if (resource === repository + '/issues') return Response.json([]);
-    if (resource === repository + '/issues/42') return Response.json({ id: 42, number: 42, state: 'open', title: 'Parser work',
-      html_url: issueUrl, updated_at: new Date(issueAt.getTime() - 60_000).toISOString(), user: { login: 'fixture-owner' } });
+    if (resource === repository + '/issues' || resource === repository + '/issues/42') {
+      const issue = { id: 42, number: 42, state: 'open', title: 'Parser work',
+        html_url: issueUrl, updated_at: issueAt.toISOString(), user: { login: 'fixture-owner' } };
+      return Response.json(resource.endsWith('/42') ? issue : issueAt.getTime() > Date.now() ? [] : [issue]);
+    }
     if (resource === repository + '/issues/42/comments' && init.method === 'POST') {
       await log('github-comment', JSON.parse(init.body));
       return Response.json({ id: 1, html_url: issueUrl + '#issuecomment-1', body: JSON.parse(init.body).body,

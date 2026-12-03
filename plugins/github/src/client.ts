@@ -154,6 +154,7 @@ export class GitHub {
       const since = new Date(start - 1000).toISOString();
       const issues = new Map<number, Record<string, unknown>>();
       const own = new Map<number, Array<{ version: string; updatedAt: number }>>();
+      const discussed = new Set<string>();
       try {
         let next: string | undefined = this.base + '/issues/comments?' + new URLSearchParams({
           sort: 'updated', direction: 'asc', since,
@@ -181,12 +182,17 @@ export class GitHub {
             const current = item(parent), author = fields(comment.user).login;
             const attributes = { repository: this.config.repo, kind: current.kind, number, state: current.state };
             const rawBody = typeof comment.body === 'string' ? comment.body : '';
-            const body = typeof receipt?.operationId === 'string' ? rawBody.slice(0, -resultMarker.length) : rawBody;
+            const operationId = typeof receipt?.operationId === 'string' ? receipt.operationId : undefined;
+            const body = operationId ? rawBody.slice(0, -resultMarker.length) : rawBody;
             const url = string(comment.html_url, 'GitHub comment URL');
-            events.push({ eventId: digest(['comment', revision, attributes, author, url]), objectId: String(parent.id), revision, occurredAtMs,
+            const version = issueVersion(parent);
+            if (!operationId) discussed.add(digest([number, occurredAtMs, version]));
+            events.push({ eventId: digest(['comment', revision, attributes, author, url, version]), objectId: String(parent.id), revision, occurredAtMs,
               ...(typeof author === 'string' && { senderId: author }),
-              ...(typeof receipt?.operationId === 'string' && { echoOf: { operationId: receipt.operationId } }), attributes,
-              content: { data: { ...attributes, change: 'comment', connectionId, url, commentId: String(comment.id), replyTarget: { number } },
+              ...(operationId && { echoOf: { operationId } }), attributes,
+              content: { data: { ...attributes, change: 'comment', connectionId, url, commentId: String(comment.id),
+                issue: { url: current.url, title: current.title, body: typeof parent.body === 'string' ? parent.body : '',
+                  labels: current.labels, assignees: current.assignees }, replyTarget: { number } },
                 parts: [{ kind: 'text', text: body || 'A GitHub comment changed.' }] } });
           }
           if (events.length) cursor = (await owner.submit({ expectedCursor: cursor, nextCursor: cursor, events })).cursor;
@@ -200,8 +206,12 @@ export class GitHub {
             const occurredAtMs = providerTime(value.updated_at);
             if (occurredAtMs < start || occurredAtMs > through) continue;
             const current = item(value), attributes = { repository: this.config.repo, kind: current.kind, number: current.number, state: current.state };
-            const version = own.get(current.number);
-            if (version?.some(entry => entry.updatedAt === occurredAtMs && entry.version === issueVersion(value))) continue;
+            const version = issueVersion(value);
+            // GitHub can report the same change in both feeds. The comment
+            // already carries this issue snapshot. An echoed comment can only
+            // cover unchanged issue content verified against the write receipt.
+            if (discussed.has(digest([current.number, occurredAtMs, version])) ||
+              own.get(current.number)?.some(entry => entry.updatedAt === occurredAtMs && entry.version === version)) continue;
             const body = typeof value.body === 'string' ? value.body : '';
             events.push({
               eventId: digest([value.id, current, body]), objectId: String(value.id), revision: String(value.updated_at), occurredAtMs,
