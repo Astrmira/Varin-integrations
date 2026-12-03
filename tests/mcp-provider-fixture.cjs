@@ -9,6 +9,9 @@ const record = (action, value) => appendFile(process.env.INTEGRATIONS_TEST_MCP, 
 
 module.exports = async function mcpProvider(url, init) {
   if (!process.env.INTEGRATIONS_TEST_MCP) return;
+  if (url.href === 'https://raw.githubusercontent.com/Astrmira/Varin-plugins/main/catalog/v1.json') {
+    return Response.json({ schemaVersion: 1, entries: [], mcp: require('../mcp/catalog.json') });
+  }
   if (url.origin === login) {
     if (url.pathname === '/.well-known/oauth-authorization-server') return Response.json({
       issuer: login, authorization_endpoint: login + '/authorize', token_endpoint: login + '/token', registration_endpoint: login + '/register',

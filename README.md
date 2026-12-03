@@ -31,7 +31,7 @@ Install an archive in Settings → Plugins, review the requested capabilities, e
 
 To run a project workflow, connect its repository, task project and material folders or pages. Add the local checkout or vault through Varin’s Projects settings. A Bot watch can use Varin’s existing tool permissions for the reads and writebacks it needs to run unattended.
 
-The [official MCP catalog](mcp/catalog.json) is maintained here. After editing it, run `node scripts/sync-mcp-catalog.mjs` to refresh the adjacent Varin checkout's bundled snapshot. Use `--check` to compare the two files. No account credentials belong in the catalog.
+Maintain hosted MCP definitions in [mcp/catalog.json](mcp/catalog.json). Run `npm run catalog:mcp -- /path/to/Varin-plugins` after installing the marketplace repository's dependencies. The command updates the generated `catalog/v1.json` in the marketplace checkout for review and commit. Plugin listings continue to come from that repository's `entries/` directory. Varin and the marketplace site both read the published document. Account credentials belong on the user's Host.
 
 ## Build from source
 

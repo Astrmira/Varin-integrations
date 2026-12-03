@@ -16,7 +16,8 @@
       "kind": "key",
       "header": "Authorization",
       "prefix": "Bearer "
-    }
+    },
+    "plugin": "astrmira.github"
   },
   {
     "id": "notion",
@@ -91,7 +92,8 @@
       "write": [
         "https://www.googleapis.com/auth/gmail.compose"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-calendar",
@@ -113,7 +115,8 @@
       "write": [
         "https://www.googleapis.com/auth/calendar.events"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-people",
@@ -131,7 +134,8 @@
         "https://www.googleapis.com/auth/contacts.readonly",
         "https://www.googleapis.com/auth/userinfo.profile"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-tasks",
@@ -151,7 +155,8 @@
       "write": [
         "https://www.googleapis.com/auth/tasks"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-drive",
@@ -171,7 +176,8 @@
       "write": [
         "https://www.googleapis.com/auth/drive.file"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-docs",
@@ -193,7 +199,8 @@
         "https://www.googleapis.com/auth/documents",
         "https://www.googleapis.com/auth/drive.file"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-sheets",
@@ -215,7 +222,8 @@
         "https://www.googleapis.com/auth/spreadsheets",
         "https://www.googleapis.com/auth/drive.file"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   },
   {
     "id": "google-slides",
@@ -237,6 +245,7 @@
         "https://www.googleapis.com/auth/presentations",
         "https://www.googleapis.com/auth/drive.file"
       ]
-    }
+    },
+    "groupName": "Google Workspace"
   }
 ]

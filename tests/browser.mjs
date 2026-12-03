@@ -336,12 +336,14 @@ try {
 
   if (runMcp) {
     const nav = page.getByRole('navigation', { name: 'Settings sections' });
-    const catalog = page.getByRole('button', { name: 'Official integrations', exact: true });
-    const install = (name) => page.locator('.sk-orow').filter({ has: page.getByText(name, { exact: true }) })
-      .getByRole('button', { name: 'Connect', exact: true }).click();
+    const listing = name => page.getByRole('heading', { name, exact: true }).locator('xpath=../..');
+    const install = name => listing(name).getByRole('button', { name: 'Connect MCP', exact: true }).click();
     const connect = () => page.getByRole('button', { name: 'Connect', exact: true }).click();
     const token = () => page.getByLabel('API key or access token', { exact: true });
-    const backToCatalog = () => catalog.click();
+    const openMarketplace = async () => {
+      await nav.getByRole('button', { name: 'Plugins', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Search plugins', exact: false }).fill('');
+    };
     const authorization = async () => {
       const link = page.getByRole('link', { name: 'Open sign-in page' });
       await expect(link).toBeVisible({ timeout: 15_000 });
@@ -363,7 +365,7 @@ try {
     await nav.getByRole('button', { name: 'GitHub', exact: true }).click();
     await page.getByRole('button', { name: 'Open official MCP integration', exact: true }).click();
     await expect(token()).toBeVisible();
-    await backToCatalog();
+    await openMarketplace();
     await install('Context7');
     await token().fill('catalog-context-key');
     await connect();
@@ -379,9 +381,10 @@ try {
     assert.ok((await readLog(mcpLog)).some(event => event.action === 'lookup' && event.value === 'mcp.context7.com'));
     await page.keyboard.press('ControlOrMeta+Comma');
     await nav.getByRole('button', { name: 'MCP', exact: true }).click();
-    await backToCatalog();
+    await expect(page.getByRole('button', { name: 'Official integrations', exact: true })).toHaveCount(0);
+    await openMarketplace();
+    await expect(listing('Context7').getByRole('button', { name: 'Manage connection', exact: true })).toBeVisible();
     await install('Notion');
-    await page.getByRole('button', { name: 'Connect and sign in', exact: true }).click();
     assert.equal((await authorization()).searchParams.get('client_id'), 'catalog-dynamic-fixture');
 
     await nav.getByRole('button', { name: 'Google Workspace', exact: true }).click();
@@ -389,7 +392,6 @@ try {
     await expect(page.getByText('Google Tasks', { exact: true })).toBeVisible();
     await expect(page.getByText('Context7', { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await backToCatalog();
     await install('Google Tasks');
     const client = page.getByLabel('OAuth Client ID', { exact: true });
     await expect(client).toBeVisible();
@@ -401,7 +403,10 @@ try {
     assert.doesNotMatch(await readFile(path.join(data, 'mcp.json'), 'utf8'), /catalog-google-secret/);
     assert.deepEqual((await readLog(mcpLog)).filter(event => event.action === 'oauth').map(event => event.value),
       ['catalog-dynamic-fixture', 'catalog-google-fixture']);
-    console.log('Verified official MCP installation, API keys, OAuth discovery, Google client credentials, project conversation refresh, plugin links and narrow Settings layout.');
+    await page.goto(`${url}/?varin-mcp=context7`);
+    await listing('Context7').getByRole('button', { name: 'Manage connection', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'context7', exact: true })).toBeVisible();
+    console.log('Verified marketplace MCP installation, API keys, OAuth discovery, Google client credentials, conversation refresh, plugin shortcuts and narrow Settings layout.');
   }
 
   if (runWork) {
