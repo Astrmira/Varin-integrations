@@ -1,0 +1,240 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.google-workspace",
+  "displayName": "Google Workspace",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Set up Google’s official Workspace MCP connections and watch incoming Gmail messages.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": [
+      "Gmail",
+      "日历",
+      "Calendar",
+      "MCP"
+    ]
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.google-workspace.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.google-workspace.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "authenticate": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "authorize": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "authorization": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "complete": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "cancel": {
+              "inputSchema": true,
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "enum": [
+                      "mail_received"
+                    ]
+                  },
+                  "sender": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "threadId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "gmail-inbox",
+                "displayName": "Gmail inbox",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "event": {
+                      "enum": [
+                        "mail_received"
+                      ]
+                    },
+                    "sender": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "threadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.google-workspace.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.google-workspace.settings-page",
+      "entrypoint": "astrmira.google-workspace.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Google Workspace",
+      "data": {
+        "slug": "google-workspace",
+        "title": "Google Workspace",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,179 @@
+import { defineSettingsPageMount, defineSurfaceExtension } from '@varin/extension-sdk';
+import type { VarinCredentialAuthorizationState, VarinExtensionStaticContribution, JsonValue } from '@varin/extension-contract';
+import { announce, button, element, external, hostClient, label, panel, text, trigger, type ConnectionView } from '../../../shared/surface.js';
+import { mcpPreset, products, type Product } from './preset.js';
+import manifest from '../varin.extension.json' with { type: 'json' };
+import '../../../shared/settings.css';
+
+export default defineSurfaceExtension(context => {
+  const host = hostClient(context, 'astrmira.google-workspace.connection');
+  context.contribute(manifest.contributions[0] as VarinExtensionStaticContribution, defineSettingsPageMount((container, mount) => {
+    const { root, status } = panel(container, 'Google Workspace', text(
+      'Set up Google’s official tools, or connect Gmail to a Bot watch on this Host.',
+      '设置 Google 官方工具，或在当前 Host 为 Bot 连接 Gmail 关注。'));
+    const presets = element('section', undefined, 'vi-card');
+    presets.append(element('h3', text('Workspace tools', 'Workspace 工具')),
+      element('p', text('Select the products you use. Add the generated configuration in Settings → MCP and sign in there. Each entry keeps its own selected account.',
+        '选择使用的产品，把生成的配置加入「设置 → MCP」，再在 MCP 中登录。每个连接保留自己选定的账号。'), 'vi-muted'),
+      external(text('Set up a Google OAuth client for the official MCP servers', '配置 Google 官方 MCP 的 OAuth 客户端'),
+        'https://developers.google.com/workspace/guides/configure-mcp-servers#quick_setup_for_personal_use'));
+
+    const choice = new Map<Product, { enabled: HTMLInputElement; write: HTMLInputElement }>();
+    for (const [key, product] of Object.entries(products) as Array<[Product, typeof products[Product]]>) {
+      const line = element('div', undefined, 'vi-row');
+      const enabled = element('input'), write = element('input');
+      enabled.type = write.type = 'checkbox';
+      enabled.checked = key === 'gmail';
+      write.disabled = !enabled.checked;
+      enabled.addEventListener('change', () => { write.disabled = !enabled.checked; });
+      const toggle = element('label', undefined, 'vi-row');
+      toggle.append(enabled, element('span', product.title));
+      line.append(toggle);
+      if (product.write.length) {
+        const action = element('label', undefined, 'vi-row');
+        action.append(write, element('span', key === 'gmail' ? text('Draft and send', '允许草稿和发送') : text('Allow writes', '允许写入')));
+        line.append(action);
+      }
+      choice.set(key, { enabled, write });
+      presets.append(line);
+    }
+    const clientId = element('input'), clientSecret = element('input'), suffix = element('input');
+    clientSecret.type = 'password';
+    clientSecret.autocomplete = 'new-password';
+    const clientFields = element('div', undefined, 'vi-form');
+    clientFields.append(label('OAuth Client ID', clientId), label('OAuth Client Secret', clientSecret),
+      label(text('Connection name suffix (optional)', '连接名称后缀（可选）'), suffix));
+    presets.append(clientFields);
+    const preview = element('textarea');
+    preview.readOnly = true;
+    preview.spellcheck = false;
+    preview.setAttribute('aria-label', text('MCP configuration', 'MCP 配置'));
+    preview.hidden = true;
+    const copy = button(text('Copy MCP configuration', '复制 MCP 配置'), () => trigger(mount.signal, status, copy, async () => {
+      const selected = [...choice].flatMap(([product, item]) => item.enabled.checked ? [{ product, write: item.write.checked }] : []);
+      if (!selected.length) throw new Error(text('Choose at least one product.', '至少选择一个产品。'));
+      const id = clientId.value.trim();
+      if (!id) throw new Error(text('Enter the Google OAuth Client ID.', '填写 Google OAuth Client ID。'));
+      const configuration = JSON.stringify(mcpPreset({ id, secret: clientSecret.value.trim() }, selected, suffix.value), null, 2);
+      try {
+        await navigator.clipboard.writeText(configuration);
+        preview.hidden = true;
+        preview.value = '';
+        announce(status, text('Copied. Paste into the MCP configuration editor and merge with your existing servers.', '已复制。可粘贴到 MCP 配置编辑器并合并到已有配置。'));
+      } catch {
+        preview.value = configuration;
+        preview.hidden = false;
+        preview.focus();
+        preview.select();
+      }
+    }), true);
+    presets.append(copy, preview);
+
+    const watches = element('section', undefined, 'vi-card');
+    watches.append(element('h3', text('Gmail inbox watch', 'Gmail 收件箱关注')),
+      element('p', text('Authorize the read-only watch separately if you want Gmail events. Paste a Desktop OAuth client JSON from your Google Cloud project with the Gmail API enabled. After authorization, choose the source in Bot → Schedules & Watches.',
+        '需要 Gmail 事件时，可单独授权只读关注。粘贴启用了 Gmail API 的 Google Cloud 项目中下载的桌面 OAuth 客户端 JSON。授权后，在 Bot 的「日程与关注」选择来源。'), 'vi-muted'));
+    const name = element('input'), json = element('textarea'), originalsLabel = element('input');
+    json.spellcheck = false;
+    const rows = element('div', undefined, 'vi-list');
+    const authView = element('div', undefined, 'vi-card');
+    authView.hidden = true;
+    watches.append(label(text('Watch connection name', '关注连接名称'), name), label(text('Desktop OAuth client JSON', '桌面 OAuth 客户端 JSON'), json),
+      label(text('Gmail label for original attachments (optional)', '导入原件的 Gmail 标签（可选）'), originalsLabel),
+      element('p', text('Use an existing Gmail label. New inbox mail with that label includes original files; other mail contributes sender and subject only.',
+        '填写已有的 Gmail 标签名称。带该标签的新邮件会附上原件，其余邮件只接纳发件人和主题。'), 'vi-muted'));
+
+    async function authScreen(connectionId: string, initial: VarinCredentialAuthorizationState) {
+      if (mount.signal.aborted) return;
+      authView.hidden = false;
+      authView.replaceChildren(element('h3', text('Authorize the inbox watch', '授权收件箱关注')));
+      const input = element('input'); input.type = 'url'; input.spellcheck = false;
+      const url = external(text('Open Google sign-in', '打开 Google 登录'), '#');
+      url.hidden = true;
+      const payload = { connectionId, authorizationId: initial.id };
+      const showStatus = (state: VarinCredentialAuthorizationState) => {
+        if (mount.signal.aborted || !authView.contains(url)) return;
+        if (state.authorizationUrl && new URL(state.authorizationUrl).origin === 'https://accounts.google.com') {
+          url.href = state.authorizationUrl; url.hidden = false;
+        }
+        if (state.status === 'completed') {
+          input.value = '';
+          authView.hidden = true;
+          authView.replaceChildren();
+          announce(status, text('Gmail watch connected.', 'Gmail 关注已连接。'));
+          void refresh().catch(error => announce(status, String(error), true));
+        } else if (state.status === 'failed') {
+          announce(status, state.message ?? text('Google authorization failed.', 'Google 授权失败。'), true);
+        }
+      };
+      const submit = button(text('Finish authorization', '完成授权'), () => trigger(mount.signal, status, submit, async () => {
+        showStatus(await host('complete', { ...payload, redirect: input.value.trim() }));
+        input.value = '';
+      }), true);
+      const cancel = button(text('Cancel', '取消'), () => trigger(mount.signal, status, cancel, async () => {
+        await host('cancel', payload);
+        authView.hidden = true;
+        authView.replaceChildren();
+      }));
+      const actions = element('div', undefined, 'vi-row'); actions.append(submit, cancel);
+      authView.append(url, element('p', text('After sign-in, copy the full callback address into this field, even if the loopback page could not load.',
+        '登录后，把回调页的完整地址粘贴到这里。如果本机页面打不开，仍可复制地址栏。'), 'vi-muted'),
+      label(text('Callback address', '回调地址'), input), actions);
+      showStatus(initial);
+      let current = initial;
+      try {
+        while (current.status === 'pending' && !mount.signal.aborted && authView.contains(url)) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          if (mount.signal.aborted || !authView.contains(url)) return;
+          current = await host('authorization', payload);
+          showStatus(current);
+        }
+      } catch (error) {
+        if (!mount.signal.aborted && authView.contains(url)) announce(status, String(error), true);
+      }
+    }
+
+    async function authorize(id: string) {
+      const state = await host<VarinCredentialAuthorizationState>('authorize', id);
+      void authScreen(id, state).catch(error => { if (!mount.signal.aborted) announce(status, String(error), true); });
+    }
+
+    async function refresh() {
+      const values = await host<ConnectionView[]>('status');
+      if (mount.signal.aborted) return;
+      rows.replaceChildren();
+      for (const item of values) {
+        const line = element('div', undefined, 'vi-row');
+        line.append(element('strong', item.displayName), element('span', item.connected ? text('Connected', '已连接') : text('Authorization needed', '待授权'), 'vi-muted'));
+        if (item.connected) {
+          const test = button(text('Check mailbox', '检查邮箱'), () => trigger(mount.signal, status, test, async () => {
+            const value = await host<{ email: string }>('test', item.connectionId);
+            announce(status, text(`Reading ${value.email}`, `可读取 ${value.email}`));
+          }));
+          const disconnect = button(text('Disconnect', '断开'), () => trigger(mount.signal, status, disconnect, async () => {
+            await host('disconnect', item.connectionId); await refresh();
+          }));
+          line.append(test, disconnect);
+        } else {
+          const connect = button(text('Authorize', '授权'), () => trigger(mount.signal, status, connect, () => authorize(item.connectionId)));
+          line.append(connect);
+        }
+        rows.append(line);
+      }
+    }
+
+    const begin = button(text('Connect a mailbox', '连接邮箱'), () => trigger(mount.signal, status, begin, async () => {
+      let client: JsonValue;
+      try { client = JSON.parse(json.value) as JsonValue; }
+      catch { throw new Error(text('Paste the complete Desktop OAuth client JSON downloaded from Google Cloud.', '请粘贴从 Google Cloud 下载的完整桌面 OAuth 客户端 JSON。')); }
+      const created = await host<{ connectionId: string }>('connect', { client, displayName: name.value, originalsLabel: originalsLabel.value });
+      json.value = name.value = originalsLabel.value = '';
+      await refresh();
+      await authorize(created.connectionId);
+    }), true);
+    watches.append(begin, rows, authView);
+    root.append(presets, watches);
+    void refresh().catch(error => { if (!mount.signal.aborted) announce(status, String(error), true); });
+    return () => root.remove();
+  }));
+});

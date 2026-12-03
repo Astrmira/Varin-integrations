@@ -1,0 +1,31 @@
+{
+  "name": "@astrmira/varin-feishu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Connect a Feishu or Lark bot to Varin tasks and deliver original files and results.",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "1.77.0"
+  },
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.feishu.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

@@ -1,0 +1,37 @@
+# Varin Integrations
+
+Official integrations for [Varin](https://github.com/Astrmira/Varin). Each plugin builds an independent installable archive. The [plugin catalog](https://github.com/Astrmira/Varin-plugins) publishes discovery metadata after a plugin has an independently verified release.
+
+| Plugin | What it provides |
+| --- | --- |
+| [Feishu & Lark](plugins/feishu/README.md) | Bot accounts, chat and original-file intake, thread replies, and delivery of selected Varin results. |
+| [Google Workspace](plugins/google-workspace/README.md) | Official Workspace MCP presets, plus a separately authorized Gmail inbox event source. |
+
+Install an archive in Settings → Plugins, review the requested capabilities, enable the plugin, then open its settings under Connections. Configure the relevant Bot watch from Schedules & Watches. The selected Varin Host owns credentials, event cursors, task routing and delivery receipts. A phone or browser can configure that same Host.
+
+## Build from source
+
+Use Node.js 22.19 or later. The public SDK is built from [Varin commit `0bb7b34de`](https://github.com/Astrmira/Varin/tree/0bb7b34de97faa38a2e55782f0fc0d2f17070b45) while the author packages are unpublished on npm. With Varin checked out beside this repository:
+
+```sh
+cd ../Varin
+bun install --frozen-lockfile
+bun run --cwd packages/extension-cli build
+cd ../Varin-integrations
+npm ci --ignore-scripts
+npm run link:varin
+npm run build
+npm run check
+npm test
+npm run package
+```
+
+Pass the source path to `npm run link:varin -- /path/to/Varin` for other layouts. The SDK is a build dependency. The archives in `artifacts/<plugin>/<version>/` contain the compiled code and assets, so the Varin Host can install them directly. Select one plugin with `npm run package -- feishu` or `npm run package -- google-workspace`.
+
+The compatibility range targets the 0.9.58 Host with the deferred-effect and durable-event contracts in the source revision above. Verify a distributed Host build against the accounts, files, and receipt behavior before recording it as a supported release.
+
+## Provider acceptance
+
+`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into an isolated local Host and uses simulated provider responses. Set `VARIN_SOURCE` to select another Varin source and build directory.
+
+Test through an installed archive on desktop and mobile. In a Feishu tenant, connect the bot, bind one sender and conversation, send a real file, continue the same task, and return the result to the same conversation. In Google, sign in separately to the selected Workspace endpoints and the optional Gmail watch. Read a mail thread, create a draft, handle an original-operation approval, and observe one new inbox event. Interrupt the connection and repeat a delivery event to exercise recovery and deduplication. A provider response that lacks a delivery receipt remains uncertain.

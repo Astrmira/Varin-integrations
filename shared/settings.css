@@ -1,0 +1,23 @@
+.vi-settings { box-sizing: border-box; max-width: 48rem; margin: 0 auto; padding: clamp(1rem, 3vw, 2rem); display: grid; gap: 1rem; color: var(--foreground, currentColor); }
+.vi-settings h2 { font-size: 1.3rem; font-weight: 600; }
+.vi-settings h3 { font-size: .98rem; font-weight: 600; }
+.vi-settings p { line-height: 1.55; }
+.vi-muted { color: var(--muted-foreground, #767676); font-size: .875rem; }
+.vi-card { min-width: 0; display: grid; gap: .8rem; padding: 1rem; border-radius: .7rem; border: 1px solid var(--border, #a1a1a14d); }
+.vi-list, .vi-chats { display: grid; gap: .65rem; }
+.vi-chats:empty { display: none; }
+.vi-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: end; }
+.vi-field { min-width: 0; display: grid; gap: .35rem; font-size: .875rem; }
+.vi-settings input:not([type=checkbox]), .vi-settings select, .vi-settings textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 2.25rem; border: 1px solid var(--border, #a1a1a14d); border-radius: .4rem; padding: .35rem .55rem; background: var(--background, transparent); color: inherit; }
+.vi-settings textarea { min-height: 6rem; resize: vertical; }
+.vi-button { min-height: 2.25rem; background: transparent; color: inherit; font-size: .875rem; border: 1px solid var(--border, #a1a1a14d); padding: .3rem .65rem; border-radius: .4rem; justify-self: start; cursor: pointer; }
+.vi-primary { background: var(--primary, #4169c9); color: var(--primary-foreground, #fff); }
+.vi-button:disabled { opacity: .55; cursor: wait; }
+.vi-button:focus-visible, .vi-settings :is(a, input, select, textarea):focus-visible { outline: 2px solid var(--ring, #4174c9); outline-offset: 2px; }
+.vi-settings a { color: inherit; text-decoration: underline; justify-self: start; font-size: .875rem; }
+.vi-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.vi-row input:not([type=checkbox]) { width: auto; flex: 1 1 12rem; }
+.vi-status { font-size: .875rem; overflow-wrap: anywhere; }
+.vi-error { color: var(--destructive, #b52727); }
+.vi-settings [hidden] { display: none; }
+@media (max-width: 560px) { .vi-form { grid-template-columns: 1fr; } }

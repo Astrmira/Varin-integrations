@@ -1,0 +1,495 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.feishu",
+  "displayName": "Feishu & Lark",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Connect a Feishu or Lark bot to Varin tasks and deliver original files and results.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": [
+      "飞书",
+      "Lark",
+      "bot",
+      "messaging"
+    ]
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.feishu.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events",
+      "runtime.tools",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.feishu.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "chats": {
+              "inputSchema": true,
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatType": {
+                    "enum": [
+                      "p2p",
+                      "group"
+                    ]
+                  },
+                  "chatId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "senderId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "messageType": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "topicId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "Feishu messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "stream"
+                ],
+                "recovery": "realtime",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatType": {
+                      "enum": [
+                        "p2p",
+                        "group"
+                      ]
+                    },
+                    "chatId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "senderId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "messageType": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "topicId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.feishu.accounts",
+        "version": 1,
+        "tool": {
+          "name": "feishu_accounts",
+          "description": "List your configured Feishu and Lark bot accounts and their connection IDs. Use this before selecting an account for a delivery.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.feishu.chats",
+        "version": 1,
+        "tool": {
+          "name": "feishu_chats",
+          "description": "List conversations the chosen Feishu bot belongs to. Use the returned chat IDs when choosing a destination.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Connection",
+                "description": "Connection ID returned by the plugin."
+              },
+              "cursor": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.feishu.send",
+        "version": 1,
+        "tool": {
+          "name": "feishu_send",
+          "description": "Send an exact text message using a selected Feishu or Lark bot. Use the incoming event’s replyTo to answer in the original conversation, or a chat ID from feishu_chats.",
+          "completion": "result",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Connection",
+                "description": "Connection ID returned by the plugin."
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "chatId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "title": "Chat",
+                        "description": "Feishu chat ID returned by feishu_chats or the incoming message."
+                      }
+                    },
+                    "required": [
+                      "chatId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "title": "Reply to",
+                        "description": "Original message ID from the incoming Feishu event."
+                      },
+                      "inThread": {
+                        "type": "boolean",
+                        "title": "Reply in thread"
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Message"
+              }
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.feishu.delivery",
+        "version": 1,
+        "tool": {
+          "name": "feishu_deliver",
+          "description": "Send this task’s final answer and any selected results to Feishu when the task succeeds. For an incoming message, use its replyTo to keep the response in the original conversation.",
+          "completion": "job",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "chatId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "title": "Chat",
+                        "description": "Feishu chat ID returned by feishu_chats or the incoming message."
+                      }
+                    },
+                    "required": [
+                      "chatId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "title": "Reply to",
+                        "description": "Original message ID from the incoming Feishu event."
+                      },
+                      "inThread": {
+                        "type": "boolean",
+                        "title": "Reply in thread"
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Note",
+                "description": "Optional text above the result."
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {
+            "credentials": "required",
+            "includeReply": true,
+            "artifacts": "selected"
+          }
+        }
+      },
+      {
+        "id": "astrmira.feishu.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "feishu_deliver_artifacts",
+          "description": "Deliver selected Varin results to Feishu without the final answer. Fill delivery.artifacts with the specific Varin file or history references.",
+          "completion": "job",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "chatId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "title": "Chat",
+                        "description": "Feishu chat ID returned by feishu_chats or the incoming message."
+                      }
+                    },
+                    "required": [
+                      "chatId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "title": "Reply to",
+                        "description": "Original message ID from the incoming Feishu event."
+                      },
+                      "inThread": {
+                        "type": "boolean",
+                        "title": "Reply in thread"
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Note"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {
+            "credentials": "required",
+            "includeReply": false,
+            "artifacts": "selected"
+          }
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.feishu.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.feishu.settings-page",
+      "entrypoint": "astrmira.feishu.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Feishu & Lark",
+      "data": {
+        "slug": "feishu",
+        "title": "Feishu & Lark",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

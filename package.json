@@ -1,0 +1,22 @@
+{
+  "name": "varin-integrations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "engines": { "node": ">=22.19.0" },
+  "workspaces": ["plugins/*"],
+  "scripts": {
+    "link:varin": "node scripts/link-varin.mjs",
+    "build": "node scripts/plugins.mjs build",
+    "check": "node scripts/plugins.mjs check && tsc --noEmit",
+    "test": "node --import tsx --test \"plugins/**/*.test.ts\"",
+    "test:browser": "node tests/browser.mjs",
+    "package": "node scripts/plugins.mjs release"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.13",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}
