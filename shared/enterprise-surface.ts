@@ -4,11 +4,15 @@ import { announce, button, element, external, hostClient, label, panel, text, tr
 import './settings.css';
 
 type Localized = [english: string, chinese: string];
+export type SettingFields = {
+  key: string; label: string | Localized; type?: 'text' | 'url' | 'password' | 'number'; optional?: boolean;
+}[];
 type Options = {
   title: Localized;
   description: Localized;
-  appLabel: string;
-  secretLabel: string;
+  appLabel?: string;
+  secretLabel?: string;
+  fields?: SettingFields;
   guide: string;
   conversationModes?: boolean;
 };
@@ -19,14 +23,23 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
     context.contribute(contributions[0] as VarinExtensionStaticContribution, defineSettingsPageMount((container, mount) => {
       const { root, status } = panel(container, text(...options.title), text(...options.description));
       const setup = element('section', undefined, 'vi-card'), form = element('form', undefined, 'vi-form');
-      const name = element('input'), appId = element('input'), secret = element('input');
-      name.required = appId.required = secret.required = true;
-      appId.spellcheck = secret.spellcheck = false;
-      secret.type = 'password';
-      secret.autocomplete = 'new-password';
+      const name = element('input');
+      name.required = true;
+      const configuration: SettingFields = options.fields ?? [
+        { key: 'appId', label: options.appLabel ?? 'App ID' }, { key: 'secret', label: options.secretLabel ?? 'Secret', type: 'password' },
+      ];
+      const inputs = configuration.map(field => {
+        const control = element('input');
+        control.type = field.type ?? 'text';
+        control.required = !field.optional;
+        control.spellcheck = false;
+        if (control.type === 'password') control.autocomplete = 'new-password';
+        return { control, field };
+      });
       const connect = button(text('Connect', '连接'), undefined, true);
       connect.type = 'submit';
-      form.append(label(text('Connection name', '连接名称'), name), label(options.appLabel, appId), label(options.secretLabel, secret));
+      form.append(label(text('Connection name', '连接名称'), name));
+      for (const { control, field } of inputs) form.append(label(typeof field.label === 'string' ? field.label : text(...field.label), control));
       const mode = options.conversationModes ? element('select') : undefined;
       if (mode) {
         for (const [value, title] of [['chat', text('Private chats and groups', '私聊和群聊')], ['guild', text('Public guild channels', '公开频道')]]) {
@@ -37,7 +50,7 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
         form.append(label(text('Conversation type', '会话类型'), mode));
       }
       form.append(connect);
-      setup.append(element('h3', text('Connect a bot', '连接机器人')),
+      setup.append(element('h3', text('Add a connection', '添加连接')),
         external(text('Platform setup guide', '平台配置指南'), options.guide), form);
       const list = element('section', undefined, 'vi-list');
       root.append(setup, list);
@@ -46,7 +59,7 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
         const rows = await host<ConnectionView[]>('status');
         if (mount.signal.aborted) return;
         list.replaceChildren(element('h3', text('Connections on this Host', '当前 Host 的连接')));
-        if (!rows.length) list.append(element('p', text('Connect a bot to get started.', '连接机器人后即可开始。'), 'vi-muted'));
+        if (!rows.length) list.append(element('p', text('No connections yet.', '暂无连接。'), 'vi-muted'));
         for (const row of rows) {
           const card = element('article', undefined, 'vi-card');
           card.append(element('strong', row.displayName), element('p',
@@ -70,12 +83,12 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
       form.onsubmit = event => {
         event.preventDefault();
         trigger(mount.signal, status, connect, async () => {
-          await host('connect', { displayName: name.value.trim(), appId: appId.value.trim(), secret: secret.value.trim(),
+          await host('connect', { displayName: name.value.trim(), ...Object.fromEntries(inputs.map(({ control, field }) => [field.key, control.value.trim()])),
             ...(mode?.value === 'guild' && { channelMode: 'guild' }) });
-          secret.value = '';
+          for (const { control } of inputs) if (control.type === 'password') control.value = '';
           await refresh();
-          announce(status, text('Bot connected. Add a watch in Bot → Schedules & Watches to receive messages.',
-            '机器人已连接。到 Bot 的「日程与关注」添加关注，即可接收消息。'));
+          announce(status, text('Connected. Add a watch in Bot → Schedules & Watches to receive messages.',
+            '已连接。到 Bot 的「日程与关注」添加关注，即可接收消息。'));
         });
       };
       void refresh().catch(error => { if (!mount.signal.aborted) announce(status, String(error), true); });

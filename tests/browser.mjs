@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { enterpriseBytes, startEnterpriseGateway } from './enterprise-gateway.mjs';
+import { fileName as overseasFile, original as overseasBytes, startOverseasGateway } from './overseas-gateway.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const varin = path.resolve(process.env.VARIN_SOURCE ?? path.join(root, '..', 'Varin'));
@@ -23,19 +24,21 @@ const suite = process.argv[2];
 const runLegacy = suite === undefined;
 const runPersonal = runLegacy || suite === 'messaging';
 const runEnterprise = runLegacy || suite === 'enterprise';
-assert.ok(runPersonal || runEnterprise, 'Use messaging or enterprise to select a browser suite.');
+const runOverseas = runLegacy || suite === 'overseas';
+assert.ok(runPersonal || runEnterprise || runOverseas, 'Use messaging, enterprise, or overseas to select a browser suite.');
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
 const release = path.join(varin, 'artifacts', 'build', `kernel-${process.platform}-${process.arch}`, kernelName);
 const kernel = process.env.VARIN_KERNEL_PATH ?? await access(debug).then(() => debug, () => release);
 const log = [];
-let provider, enterprise, host, browser, page;
+let provider, enterprise, overseas, host, browser, page;
 
 try {
   await Promise.all([mkdir(data), mkdir(workspace)]);
   provider = await startProvider();
   if (runEnterprise) enterprise = await startEnterpriseGateway(WebSocketServer, messagingLog);
+  if (runOverseas) overseas = await startOverseasGateway(messagingLog);
   const prompt = 'Set up integration fixture delivery';
   const later = 'A new integration fixture task';
   provider.respond(prompt, ({ input, event }) => {
@@ -59,11 +62,12 @@ try {
     { slug: 'qqbot', name: 'QQ Bot', app: 'App ID', key: 'App Secret', caption: 'Fixture QQ original',
       filter: { senderId: 'qq-owner', chatId: 'qq-group' } },
   ];
-  const channels = [...(runPersonal ? personalChannels : []), ...(runEnterprise ? enterpriseChannels : [])];
+  const channels = [...(runPersonal ? personalChannels : []), ...(runEnterprise ? enterpriseChannels : []), ...(overseas?.channels ?? [])];
   for (const channel of channels) provider.respond(channel.caption, ({ input, event }) => {
     channel.modelCalls = (channel.modelCalls ?? 0) + 1;
     const transcript = JSON.stringify(input.messages);
     assert.doesNotMatch(transcript, /wechat-secret-context|stranger-secret|wechat-fixture-token|74001:fixture-token|fixture-enterprise-secret|ding-media-token|fixture-qqbot-token|dingtalk-ticket/);
+    assert.doesNotMatch(transcript, /xoxb-fixture|xapp-fixture|fixture-(?:discord-token|matrix-token|blue-password|teams-secret|connector-token|meta-app-secret|whatsapp-token)/);
     if (input.messages.at(-1)?.role === 'tool' && channel.deliveryRequested) {
       channel.toolResult = input.messages.at(-1).content;
       event({ content: `Here is your ${channel.slug} result.` });
@@ -80,7 +84,7 @@ try {
     const source = input.messages.at(-1);
     if (!file && source?.role === 'tool' && !channel.fileRequested) {
       const rows = JSON.parse(String(source.content)).content?.page?.items ?? [];
-      const attachment = rows.flatMap(row => row.attachments ?? []).find(item => item.filename === `fixture-${channel.slug}.csv`);
+      const attachment = rows.flatMap(row => row.attachments ?? []).find(item => item.filename === overseasFile(channel.slug));
       assert.ok(attachment, 'Varin history did not expose the original event attachment.');
       const nativeEvent = rows.flatMap(row => row.body?.content?.output?.data?.events ?? []).find(fact => fact.data?.replyTarget);
       assert.ok(nativeEvent, 'Varin history did not expose the original reply target.');
@@ -119,6 +123,8 @@ try {
     env: { ...environment, NODE_OPTIONS: `--require "${preload}"`, GH_CONFIG_DIR: path.join(harness, 'github'),
       INTEGRATIONS_TEST_FEISHU_LOG: feishuLog, INTEGRATIONS_TEST_MESSAGING_LOG: messagingLog,
       ...(enterprise && { INTEGRATIONS_TEST_GATEWAY: enterprise.url }),
+      ...(overseas && { INTEGRATIONS_OVERSEAS_GATEWAY: overseas.gateway, INTEGRATIONS_OVERSEAS_SIGNAL: overseas.signal,
+        INTEGRATIONS_OVERSEAS_JWKS: overseas.jwks }),
       VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
       VARIN_DIST_DIR: path.join(varin, 'artifacts/build/frontend'), VARIN_KERNEL_PATH: kernel },
   });
@@ -329,6 +335,90 @@ try {
     }
     console.log('Installed WeCom, DingTalk and QQ Bot. Verified original bytes, same-chat delivery, duplicate events and QQ session recovery through the actual Host.');
   }
+  if (overseas) {
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    for (const channel of overseas.channels) {
+      await nav.getByRole('button', { name: channel.name, exact: true }).click();
+      const label = 'Fixture ' + channel.name;
+      const connected = page.getByText(label, { exact: true });
+      // A Host catalog refresh can remount a managed settings page after another connection changes.
+      await expect(async () => {
+        if (await connected.isVisible()) return;
+        await page.getByLabel('Connection name', { exact: true }).fill(label);
+        for (const [field, value] of Object.entries(channel.fields)) await page.getByLabel(field, { exact: true }).fill(value);
+        await page.getByRole('button', { name: 'Connect', exact: true }).click();
+        await expect(connected).toBeVisible({ timeout: 2500 });
+      }).toPass({ timeout: 15_000 });
+      const accepted = page.getByText('The platform accepted this connection.', { exact: true });
+      await expect(async () => {
+        if (await accepted.isVisible()) return;
+        await page.getByRole('button', { name: 'Check connection', exact: true }).click();
+        await expect(accepted).toBeVisible({ timeout: 1500 });
+      }).toPass({ timeout: 12_000 });
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const portField = page.getByLabel('Local webhook port', { exact: true });
+    await expect(portField).toBeVisible();
+    assert.ok(await portField.evaluate(control => {
+      const { left, right } = control.getBoundingClientRect();
+      return left >= 0 && right <= window.innerWidth;
+    }));
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    const completed = await Promise.allSettled(overseas.channels.map(async channel => {
+      const { slug } = channel;
+      const { entry, connection, arrange, put } = await createWatch('astrmira.' + slug, 'messages', {
+        name: 'Watch ' + channel.name, filter: channel.filter, repeat: 'each',
+        instruction: channel.caption + '. Return the result and original file to the originating conversation.',
+      });
+      channel.connectionId = connection.connectionId;
+      channel.threadId = entry.threadId;
+      channel.branchId = entry.branchId;
+      const watch = await put();
+      if (slug === 'teams' || slug === 'whatsapp') {
+        const endpoint = overseas.url(slug);
+        if (slug === 'whatsapp') {
+          const query = new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': 'fixture-meta-verify', 'hub.challenge': '4231' });
+          await expect.poll(() => fetch(endpoint + '?' + query).then(response => response.text(), () => ''), { timeout: 15_000 }).toBe('4231');
+          query.set('hub.verify_token', 'wrong');
+          assert.equal((await fetch(endpoint + '?' + query)).status, 403);
+        } else {
+          await expect.poll(() => fetch(endpoint).then(response => response.status, () => 0), { timeout: 15_000 }).toBe(405);
+        }
+        const { body, headers, forged } = overseas.signed(slug);
+        const submit = auth => fetch(endpoint, { method: 'POST', body: JSON.stringify(body), headers: auth });
+        assert.equal((await submit(forged)).status, 401);
+        assert.equal((await submit(headers)).status, 200);
+        assert.equal((await submit(headers)).status, 200);
+      }
+      const details = async () => JSON.stringify(await occurrence(arrange, watch));
+      const events = async () => (await readLog(messagingLog)).filter(row => row.provider === slug);
+      try {
+        await expect.poll(details, { timeout: 35_000 }).toContain(overseasFile(slug));
+        const { text, ...target } = channel.expected;
+        const item = expect.objectContaining;
+        await expect.poll(events, { timeout: 45_000 }).toEqual(expect.arrayContaining([
+          item({ method: 'send', text, ...target }), item({ method: 'upload', contents: overseasBytes(slug) }), item({ method: 'share', ...target }),
+        ]));
+        if (slug === 'slack') await expect.poll(events).toEqual(expect.arrayContaining([
+          item({ method: 'ack', id: 'slack-first' }), item({ method: 'ack', id: 'slack-duplicate' }),
+        ]));
+        if (slug === 'discord') {
+          overseas.disconnectDiscord();
+          await expect.poll(events, { timeout: 18_000 }).toEqual(expect.arrayContaining([item({ method: 'resume', sequence: 2 })]));
+        }
+        assert.equal((await arrange('occurrences', { followupId: watch.id })).occurrences.length, 1);
+        console.log('Verified ' + channel.name + ' in an installed Varin Host.');
+      } catch (error) {
+        console.error(JSON.stringify({ channel: slug, occurrence: await details(), events: await events() }).slice(0, 10_000));
+        throw error;
+      }
+    }));
+    const failures = completed.filter(item => item.status === 'rejected');
+    for (const failure of failures) console.error(failure.reason);
+    assert.equal(failures.length, 0);
+  }
   if (runLegacy) {
     await configuration(page, 'astrmira.feishu');
     await page.getByLabel('Connection name', { exact: true }).fill('Fixture Feishu');
@@ -369,7 +459,8 @@ try {
     const send = async text => { await editor.fill(text); await page.getByRole('button', { name: 'Send message', exact: true }).click(); };
     await send(prompt);
     await page.getByRole('button', { name: 'Save rule', exact: true }).click();
-    await expect(page.getByText('Fixture rule saved.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Delivery rule saved', exact: true })).toBeVisible();
+    await expect(page.getByText('Fixture rule saved.', { exact: true })).toBeVisible({ timeout: 30_000 });
     const deliveries = () => readLog(feishuLog);
     assert.equal((await deliveries()).length, 0);
     await send(later);
@@ -398,6 +489,7 @@ try {
     await exited.catch(() => stopChildTree(host));
   }
   await enterprise?.close();
+  await overseas?.close();
   await provider?.close();
   await rm(harness, { recursive: true, force: true, maxRetries: 3 });
 }

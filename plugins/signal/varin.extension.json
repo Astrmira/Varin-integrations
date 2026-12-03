@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.signal",
+  "displayName": "Signal",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {
+    "description": "A linked Signal device via Signal CLI REST API, including messages, groups, and files.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": ["Signal","messaging","bot"]
+  },
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [
+      {
+        "id": "astrmira.signal.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": ["application-startup"],
+        "supports": ["desktop","mobile","web"]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": ["extension-storage","varin.credentials","varin.events","runtime.tools","varin.deferred-effects"]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.signal.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {"inputSchema":true,"outputSchema":true},
+            "connect": {"inputSchema":true,"outputSchema":true},
+            "test": {"inputSchema":true,"outputSchema":true},
+            "disconnect": {"inputSchema":true,"outputSchema":true},
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {"sourceId":{"type":"string","minLength":1}},
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {"type":["string","null"]}
+                },
+                "required": ["sourceId","connectionId","accountId","cursor"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1},
+                  "chatType": {"type":"string","minLength":1}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "Signal messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": ["stream"],
+                "recovery": "realtime",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1},
+                    "chatType": {"type":"string","minLength":1}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.signal.accounts",
+        "version": 1,
+        "tool": {
+          "name": "signal_accounts",
+          "description": "List connected Signal accounts.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {"type":"object","properties":{},"additionalProperties":false},
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.signal.send",
+        "version": 1,
+        "tool": {
+          "name": "signal_send",
+          "description": "Send exact text through Signal. Copy the original incoming replyTarget when replying.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "target": {
+                "type": "object",
+                "properties": {"chatId":{"type":"string","minLength":1},"chatType":{"enum":["direct","group"]}},
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "text": {"type":"string","minLength":1}
+            },
+            "required": ["connectionId","target","text"],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.signal.delivery",
+        "version": 1,
+        "tool": {
+          "name": "signal_deliver",
+          "description": "Return the final answer and selected files to Signal after the task succeeds, using the event’s replyTarget.",
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {"chatId":{"type":"string","minLength":1},"chatType":{"enum":["direct","group"]}},
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "afterRun": {"includeReply":true,"credentials":"required","artifacts":"selected"},
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.signal.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "signal_deliver_artifacts",
+          "description": "Send selected files or history items to Signal. Pass their references in delivery.artifacts.",
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {"chatId":{"type":"string","minLength":1},"chatType":{"enum":["direct","group"]}},
+                "required": ["chatId","chatType"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "afterRun": {"includeReply":false,"credentials":"required","artifacts":"selected"},
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [{"id":"astrmira.signal.connection","version":1,"realms":["surface"],"binding":"single"}]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.signal.settings-page",
+      "entrypoint": "astrmira.signal.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": ["desktop","mobile","web"],
+      "title": "Signal",
+      "data": {"slug":"signal","title":"Signal","group":"connections","primary":true}
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@astrmira/varin-signal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A linked Signal device via Signal CLI REST API, including messages, groups, and files.",
+  "license": "AGPL-3.0-only",
+  "files": ["dist","varin.extension.json","README.md"],
+  "varin": {
+    "build": {
+      "entrypoints": {"host":{"source":"src/host.ts"},"astrmira.signal.settings":{"source":"src/surface.ts"}}
+    }
+  },
+  "engines": {"node":">=22.19.0"}
+}

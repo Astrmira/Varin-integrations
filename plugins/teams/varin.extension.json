@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.teams",
+  "displayName": "Microsoft Teams",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {
+    "description": "Teams bot conversations, supported attachments, and task results.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": ["Microsoft Teams","messaging","bot"]
+  },
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [
+      {
+        "id": "astrmira.teams.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": ["application-startup"],
+        "supports": ["desktop","mobile","web"]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": ["extension-storage","varin.credentials","varin.events","runtime.tools","varin.deferred-effects"]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.teams.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {"inputSchema":true,"outputSchema":true},
+            "connect": {"inputSchema":true,"outputSchema":true},
+            "test": {"inputSchema":true,"outputSchema":true},
+            "disconnect": {"inputSchema":true,"outputSchema":true},
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {"sourceId":{"type":"string","minLength":1}},
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {"type":["string","null"]}
+                },
+                "required": ["sourceId","connectionId","accountId","cursor"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1},
+                  "chatType": {"type":"string","minLength":1},
+                  "threadId": {"type":"string","minLength":1}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "Microsoft Teams messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": ["push"],
+                "recovery": "realtime",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1},
+                    "chatType": {"type":"string","minLength":1},
+                    "threadId": {"type":"string","minLength":1}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.teams.accounts",
+        "version": 1,
+        "tool": {
+          "name": "teams_accounts",
+          "description": "List connected Microsoft Teams accounts.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {"type":"object","properties":{},"additionalProperties":false},
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.teams.send",
+        "version": 1,
+        "tool": {
+          "name": "teams_send",
+          "description": "Send exact text through Microsoft Teams. Copy the original incoming replyTarget when replying.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "serviceUrl": {"type":"string","minLength":1},
+                  "botId": {"type":"string","minLength":1},
+                  "messageId": {"type":"string","minLength":1}
+                },
+                "required": ["chatId","serviceUrl","botId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "text": {"type":"string","minLength":1}
+            },
+            "required": ["connectionId","target","text"],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.teams.delivery",
+        "version": 1,
+        "tool": {
+          "name": "teams_deliver",
+          "description": "Return the final answer and selected files to Microsoft Teams after the task succeeds, using the event’s replyTarget.",
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "serviceUrl": {"type":"string","minLength":1},
+                  "botId": {"type":"string","minLength":1},
+                  "messageId": {"type":"string","minLength":1}
+                },
+                "required": ["chatId","serviceUrl","botId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "afterRun": {"includeReply":true,"credentials":"required","artifacts":"selected"},
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.teams.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "teams_deliver_artifacts",
+          "description": "Send selected files or history items to Microsoft Teams. Pass their references in delivery.artifacts.",
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "serviceUrl": {"type":"string","minLength":1},
+                  "botId": {"type":"string","minLength":1},
+                  "messageId": {"type":"string","minLength":1}
+                },
+                "required": ["chatId","serviceUrl","botId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "afterRun": {"includeReply":false,"credentials":"required","artifacts":"selected"},
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [{"id":"astrmira.teams.connection","version":1,"realms":["surface"],"binding":"single"}]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.teams.settings-page",
+      "entrypoint": "astrmira.teams.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": ["desktop","mobile","web"],
+      "title": "Microsoft Teams",
+      "data": {"slug":"teams","title":"Microsoft Teams","group":"connections","primary":true}
+    }
+  ]
+}

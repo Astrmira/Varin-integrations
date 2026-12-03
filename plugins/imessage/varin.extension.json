@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.imessage",
+  "displayName": "iMessage",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {
+    "description": "iMessage conversations and original attachments via a paired BlueBubbles Mac.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": ["iMessage","messaging","bot"]
+  },
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [
+      {
+        "id": "astrmira.imessage.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": ["application-startup"],
+        "supports": ["desktop","mobile","web"]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": ["extension-storage","varin.credentials","varin.events","runtime.tools","varin.deferred-effects"]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.imessage.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {"inputSchema":true,"outputSchema":true},
+            "connect": {"inputSchema":true,"outputSchema":true},
+            "test": {"inputSchema":true,"outputSchema":true},
+            "disconnect": {"inputSchema":true,"outputSchema":true},
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {"sourceId":{"type":"string","minLength":1}},
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {"type":["string","null"]}
+                },
+                "required": ["sourceId","connectionId","accountId","cursor"],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1},
+                  "chatType": {"type":"string","minLength":1}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "iMessage messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": ["poll"],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1},
+                    "chatType": {"type":"string","minLength":1}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.imessage.accounts",
+        "version": 1,
+        "tool": {
+          "name": "imessage_accounts",
+          "description": "List connected iMessage accounts.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {"type":"object","properties":{},"additionalProperties":false},
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.imessage.send",
+        "version": 1,
+        "tool": {
+          "name": "imessage_send",
+          "description": "Send exact text through iMessage. Copy the original incoming replyTarget when replying.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "target": {
+                "type": "object",
+                "properties": {"chatId":{"type":"string","minLength":1}},
+                "required": ["chatId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "text": {"type":"string","minLength":1}
+            },
+            "required": ["connectionId","target","text"],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.imessage.delivery",
+        "version": 1,
+        "tool": {
+          "name": "imessage_deliver",
+          "description": "Return the final answer and selected files to iMessage after the task succeeds, using the event’s replyTarget.",
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {"chatId":{"type":"string","minLength":1}},
+                "required": ["chatId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "afterRun": {"includeReply":true,"credentials":"required","artifacts":"selected"},
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.imessage.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "imessage_deliver_artifacts",
+          "description": "Send selected files or history items to iMessage. Pass their references in delivery.artifacts.",
+          "completion": "job",
+          "operation": "effect",
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {"chatId":{"type":"string","minLength":1}},
+                "required": ["chatId"],
+                "additionalProperties": false,
+                "title": "Conversation"
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": ["target"],
+            "additionalProperties": false
+          },
+          "afterRun": {"includeReply":false,"credentials":"required","artifacts":"selected"},
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [{"id":"astrmira.imessage.connection","version":1,"realms":["surface"],"binding":"single"}]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.imessage.settings-page",
+      "entrypoint": "astrmira.imessage.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": ["desktop","mobile","web"],
+      "title": "iMessage",
+      "data": {"slug":"imessage","title":"iMessage","group":"connections","primary":true}
+    }
+  ]
+}

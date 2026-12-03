@@ -10,24 +10,37 @@ type ReadyMessage = Record<string, unknown>;
 type Outbound = { prepare(part: Message, signal: AbortSignal): Promise<ReadyMessage>; send(part: ReadyMessage, operationId: string, index: number, signal: AbortSignal): Promise<string> };
 
 export interface BotClient {
-  verify(signal: AbortSignal): Promise<void>;
+  verify(signal: AbortSignal): Promise<void | string>;
   receive(request: VarinEventReceiveRequest, receiver: EventSink, signal: AbortSignal): Promise<void>;
   outbound(target: unknown, signal: AbortSignal): Promise<Outbound>;
 }
 
-export function enterpriseHost(source: unknown, makeClient: (app: AppConnection) => BotClient, textLimit: number,
+export function enterpriseHost(source: unknown, Client: new (app: AppConnection) => BotClient, textLimit: number,
   measure?: (character: string) => number) {
+  return configuredBotHost(source, Client, {
+    configure: value => ({ appId: string(value.appId, 'Application ID').trim(), secret: string(value.secret, 'Application secret').trim(),
+      ...(value.channelMode === 'guild' && { channelMode: 'guild' as const }) }),
+    key: app => `bot:${app.appId}${app.channelMode === 'guild' ? ':guild' : ''}`, textLimit, measure,
+  });
+}
+
+export function configuredBotHost<Config>(source: unknown, Client: new (app: Config) => BotClient, options: {
+  configure(value: Record<string, unknown>): NoInfer<Config>;
+  key(config: Config, identity: void | string): string;
+  textLimit: number;
+  measure?: (character: string) => number;
+}) {
   const manifest = parseVarinExtensionManifest(source);
   return defineHostExtension(context => {
     async function client(call: VarinHostServiceInvocationContext, id: string, account?: string) {
       const value = await credentials(call.capabilities, id, account).resolve();
       if (value.kind !== 'api-key') throw new Error('Select a connected bot.');
-      return makeClient(JSON.parse(value.key) as AppConnection);
+      return new Client(JSON.parse(value.key) as Config);
     }
     const tools = messagingTools(context, manifest, async (selected, target, parts, call, operationId, reads): Promise<VarinToolEffectReport> => {
       const bot = await client(call, selected.connectionId, selected.accountId);
       let outbound: Outbound | undefined;
-      return sendParts(messageParts(parts, textLimit, call.signal, reads, measure), async part => {
+      return sendParts(messageParts(parts, options.textLimit, call.signal, reads, options.measure), async part => {
         outbound ??= await bot.outbound(target, call.signal);
         return outbound.prepare(part, call.signal);
       }, (part, index) => outbound!.send(part, operationId, index, call.signal), call.signal);
@@ -38,10 +51,8 @@ export function enterpriseHost(source: unknown, makeClient: (app: AppConnection)
       connect: async ([raw], call) => {
         const value = record(raw);
         const displayName = string(value.displayName, 'Connection name').trim();
-        const app: AppConnection = { appId: string(value.appId, 'Application ID').trim(), secret: string(value.secret, 'Application secret').trim(),
-          ...(value.channelMode === 'guild' && { channelMode: 'guild' }) };
-        await makeClient(app).verify(call.signal);
-        const connectionId = `bot:${app.appId}${app.channelMode === 'guild' ? ':guild' : ''}`;
+        const app = options.configure(value);
+        const connectionId = options.key(app, await new Client(app).verify(call.signal));
         const entry = credentials(call.capabilities, connectionId);
         const previous = await entry.inspect();
         const key = JSON.stringify(app);
