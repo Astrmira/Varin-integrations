@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
+import { fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -21,11 +21,12 @@ const data = path.join(harness, 'data'), workspace = path.join(harness, 'workspa
 const feishuLog = path.join(harness, 'feishu.jsonl');
 const messagingLog = path.join(harness, 'messaging.jsonl');
 const suite = process.argv[2];
-const runLegacy = suite === undefined;
-const runPersonal = runLegacy || suite === 'messaging';
-const runEnterprise = runLegacy || suite === 'enterprise';
-const runOverseas = runLegacy || suite === 'overseas';
-assert.ok(runPersonal || runEnterprise || runOverseas, 'Use messaging, enterprise, or overseas to select a browser suite.');
+const all = suite === undefined;
+const runLegacy = suite === 'legacy';
+const runPersonal = all || suite === 'messaging';
+const runEnterprise = all || suite === 'enterprise';
+const runOverseas = all || suite === 'overseas';
+assert.ok(runLegacy || runPersonal || runEnterprise || runOverseas, 'Use legacy, messaging, enterprise, or overseas to select a browser suite.');
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
@@ -492,4 +493,11 @@ try {
   await overseas?.close();
   await provider?.close();
   await rm(harness, { recursive: true, force: true, maxRetries: 3 });
+}
+
+if (all) {
+  // Give the Feishu deferred rule and Gmail watch their own Host without the live chat receivers.
+  const legacy = spawn(process.execPath, [import.meta.filename, 'legacy'], { stdio: 'inherit', windowsHide: true });
+  const [code] = await once(legacy, 'exit');
+  assert.equal(code, 0, 'The Feishu and Gmail browser suite failed.');
 }

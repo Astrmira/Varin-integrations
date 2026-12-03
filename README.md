@@ -44,7 +44,7 @@ The compatibility range targets the 0.9.58 Host with the deferred-effect and dur
 
 ## Provider acceptance
 
-`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into an isolated local Host and uses simulated provider responses. Select `messaging` for Telegram and WeChat, `enterprise` for WeCom, DingTalk and QQ Bot, or `overseas` for the seven overseas messaging integrations. Set `VARIN_SOURCE` to select another Varin source and build directory.
+`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into isolated local Hosts and uses simulated provider responses. Select `messaging` for Telegram and WeChat, `enterprise` for WeCom, DingTalk and QQ Bot, `overseas` for the seven overseas messaging integrations, or `legacy` for Feishu and Gmail. Set `VARIN_SOURCE` to select another Varin source and build directory.
 
 Test through an installed archive on desktop and mobile. In a Feishu tenant, connect the bot, bind one sender and conversation, send a real file, continue the same task, and return the result to the same conversation. In Google, sign in separately to the selected Workspace endpoints and the optional Gmail watch. Read a mail thread, create a draft, handle an original-operation approval, and observe one new inbox event. Interrupt the connection and repeat a delivery event to exercise recovery and deduplication. A provider response that lacks a delivery receipt remains uncertain.
 
