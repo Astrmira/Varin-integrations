@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.obsidian",
+  "displayName": "Obsidian",
+  "version": "0.1.0",
+  "engines": {"varin":">=0.9.58 <0.10.0"},
+  "metadata": {"description":"Read and create notes in the selected Varin project, with links back to Obsidian."},
+  "entrypoints": {
+    "host": {"file":"dist/host.cjs","mode":"brokered","activation":["service-request"]},
+    "surfaces": [{"id":"astrmira.obsidian.settings","file":"dist/surface.cjs","mode":"managed","activation":["application-startup"],"supports":["desktop","mobile","web"]}]
+  },
+  "capabilities": {"host":["runtime.tools"]},
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.obsidian.read",
+        "version": 1,
+        "tool": {
+          "name": "obsidian_read_note",
+          "description": "Read a Markdown note relative to the run's Obsidian vault workspace and return its Obsidian link. Continue using nextOffset if needed.",
+          "operation":"read","completion":"result","outputSchema":true,
+          "requirements":{"source":"source","process":false},
+          "inputSchema":{"type":"object","properties":{
+            "vault":{"type":"string","minLength":1},"path":{"type":"string","minLength":1},
+            "offset":{"type":"integer","minimum":0},"length":{"type":"integer","minimum":1}
+          },"required":["vault","path"],"additionalProperties":false}
+        }
+      },
+      {
+        "id": "astrmira.obsidian.create",
+        "version": 1,
+        "tool": {
+          "name": "obsidian_create_note",
+          "description": "Create a new Markdown note in the run's Obsidian vault workspace. Use the native file editing tools for changes to an existing note.",
+          "operation":"effect","completion":"result","resultMode":"effect-report","outputSchema":true,
+          "requirements":{"source":"physical","process":false},
+          "inputSchema":{"type":"object","properties":{
+            "vault":{"type":"string","minLength":1},"path":{"type":"string","minLength":1},"markdown":{"type":"string"}
+          },"required":["vault","path","markdown"],"additionalProperties":false}
+        }
+      }
+    ]
+  },
+  "contributions": [{
+    "id":"astrmira.obsidian.settings-page","entrypoint":"astrmira.obsidian.settings","kind":"settings-page","contractVersion":1,
+    "supports":["desktop","mobile","web"],"title":"Obsidian","data":{"slug":"obsidian","title":"Obsidian","group":"connections","primary":true}
+  }]
+}

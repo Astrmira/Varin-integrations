@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "astrmira.microsoft-365",
   "displayName": "Microsoft 365",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "varin": ">=0.9.58 <0.10.0"
   },
@@ -876,6 +876,84 @@
             "required": [
               "connectionId",
               "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.drive_accounts",
+        "version": 1,
+        "tool": {
+          "name": "onedrive_accounts",
+          "description": "List connected OneDrive folders.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.drive_list",
+        "version": 1,
+        "tool": {
+          "name": "onedrive_list",
+          "description": "List the selected project folder or a listed subfolder. Use nextCursor to continue.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "folderId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cursor": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.drive_read",
+        "version": 1,
+        "tool": {
+          "name": "onedrive_read",
+          "description": "Read a file from the connected folder and keep its source link and version.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fileId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "fileId"
             ],
             "additionalProperties": false
           },

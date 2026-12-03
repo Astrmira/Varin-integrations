@@ -1,6 +1,6 @@
 {
   "name": "@astrmira/varin-microsoft-365",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Outlook mail and Calendar using Microsoft Graph.",

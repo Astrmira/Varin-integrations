@@ -1,0 +1,420 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.github",
+  "displayName": "GitHub",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Read a selected repository and watch issues and pull requests. Create issues and return results to the original discussion.",
+    "repository": "https://github.com/Astrmira/Varin-integrations"
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.github.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "runtime.tools",
+      "varin.events",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.github.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1}
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "changed": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repository": {"type":"string","minLength":1},
+                  "kind": {
+                    "enum": [
+                      "issue",
+                      "pull_request"
+                    ]
+                  },
+                  "number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "state": {
+                    "enum": [
+                      "open",
+                      "closed"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "items",
+                "displayName": "GitHub issues and pull requests",
+                "receiveMethod": "receive",
+                "connectionsMethod": "connections",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "repository": {"type":"string","minLength":1},
+                    "kind": {
+                      "enum": [
+                        "issue",
+                        "pull_request"
+                      ]
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "state": {
+                      "enum": [
+                        "open",
+                        "closed"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.github.accounts",
+        "version": 1,
+        "tool": {
+          "name": "github_accounts",
+          "description": "List connected accounts and the selected source.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.github.repository",
+        "version": 1,
+        "tool": {
+          "name": "github_repository",
+          "description": "Read the repository bound to this connection.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.github.items",
+        "version": 1,
+        "tool": {
+          "name": "github_items",
+          "description": "List issues and pull requests in the connected repository. Pass nextPage to continue.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "state": {
+                "enum": [
+                  "open",
+                  "closed",
+                  "all"
+                ]
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.github.read",
+        "version": 1,
+        "tool": {
+          "name": "github_read",
+          "description": "Read an issue or pull request and a page of conversation comments.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "commentsPage": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "number"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.github.pull_files",
+        "version": 1,
+        "tool": {
+          "name": "github_pull_files",
+          "description": "List changed files for a pull request. Pass nextPage for more files.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "number"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.github.create_issue",
+        "version": 1,
+        "tool": {
+          "name": "github_create_issue",
+          "description": "Create an issue in the connected repository.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "title": {"type":"string","minLength":1},
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionId",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.github.comment",
+        "version": 1,
+        "tool": {
+          "name": "github_comment",
+          "description": "Post a comment to an existing issue or pull request.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "number",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.github.deliver",
+        "version": 1,
+        "tool": {
+          "name": "github_deliver",
+          "description": "Post the final answer on the originating issue or pull request after a successful run.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": [
+              "number"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": true,
+            "credentials": "required"
+          }
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.github.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.github.settings-page",
+      "entrypoint": "astrmira.github.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "GitHub",
+      "data": {
+        "slug": "github",
+        "title": "GitHub",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

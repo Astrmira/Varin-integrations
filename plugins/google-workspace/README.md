@@ -21,3 +21,9 @@ The watch polls Gmail’s [History API](https://developers.google.com/workspace/
 Enable Calendar API and choose **Google Calendar** as the watch source in Connections. Enter the exact calendar ID from its settings, or leave it blank for the selected account’s primary calendar. Authorize the watch separately for read-only event and calendar access, then choose **Google Calendar changes** in Schedules & Watches.
 
 The first watch establishes a live baseline and saves a sync token. Later runs process changes and cancellations before advancing that token. An expired token records a coverage break. Use the existing official Calendar MCP entry for calendar search and writes. [Calendar incremental sync](https://developers.google.com/workspace/calendar/api/guides/sync)
+
+## Project materials from Drive
+
+Choose **Google Drive folder** in Connections and paste an existing folder link or ID. Enable Drive API in the Google Cloud project and use the same Desktop OAuth flow. The credential has Drive read permission. The native tools check that items still belong to the selected folder or one of its subfolders.
+
+Use google_drive_list and google_drive_read to browse the folder and import material with its original link and version. Uploaded files are read as original bytes. Drive exports native Docs, Sheets, Slides and Drawings as office files or PDF. For cloud document editing and account-wide search, add the individual official Drive, Docs, Sheets or Slides MCP endpoints using the presets.

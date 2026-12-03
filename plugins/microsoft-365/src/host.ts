@@ -9,6 +9,7 @@ import { application, authenticate, type App } from './oauth.js';
 import { GraphError } from './graph.js';
 import { Outlook } from './outlook.js';
 import { OutlookCalendar, outlookCalendarEvent } from './calendar.js';
+import { OneDrive } from './drive.js';
 
 const manifest = parseVarinExtensionManifest(source);
 const tool = (name: string) => service(manifest, name);
@@ -33,6 +34,29 @@ export default defineHostExtension(context => {
   const calendar = (input: Record<string, unknown>, call: VarinHostServiceInvocationContext) => new OutlookCalendar(parts(call, input.connectionId));
   const bind = messagingTools(context, manifest,
     (selected, target, body, call, _operationId, reads) => new Outlook(parts(call, selected.connectionId, selected.accountId)).deliver(target, body, call.signal, reads));
+  const drive = async (input: Record<string, unknown>, call: VarinHostServiceInvocationContext) => {
+    const id = string(input.connectionId, 'Microsoft connection');
+    const config = appConfig(await settings(call), id);
+    return { api: new OneDrive(parts(call, id)), path: string(config.driveFolder, 'Configured OneDrive folder') };
+  };
+  provideTool(context, tool('drive_accounts'), async (_raw, call) => {
+    const entries = await settings(call), connected = await bind.connections(call);
+    return connected.flatMap(row => {
+      const folder = appConfig(entries, row.connectionId).driveFolder;
+      return folder ? [{ ...row, folder }] : [];
+    });
+  });
+  provideTool(context, tool('drive_list'), async (raw, call) => {
+    const input = record(raw), { api, path } = await drive(input, call);
+    return api.list(path, typeof input.folderId === 'string' ? input.folderId : undefined,
+      typeof input.cursor === 'string' ? input.cursor : undefined, call.signal);
+  });
+  provideTool(context, tool('drive_read'), async (raw, call) => {
+    const input = record(raw), { api, path } = await drive(input, call);
+    const { info, file } = await api.read(path, string(input.fileId, 'OneDrive file ID'), call.signal);
+    if (file.bytesBase64) await call.output({ kind: 'media', media: { media_type: file.mimeType, data_base64: file.bytesBase64 } });
+    return { ...info, filename: file.filename, mimeType: file.mimeType };
+  });
   provideTool(context, tool('folders'), (raw, call) => mail(record(raw), call).folders(call.signal));
   provideTool(context, tool('search'), (raw, call) => mail(record(raw), call).search(record(raw), call.signal));
   provideTool(context, tool('read'), (raw, call) => mail(record(raw), call).read(string(record(raw).id, 'Outlook message ID'), call.signal));
@@ -91,6 +115,7 @@ export default defineHostExtension(context => {
       const config = appConfig(await settings(call), string(id, 'Connection')), access = parts(call, id);
       if (config.mail) await new Outlook(access).get('/me/mailFolders/inbox?$select=id', call.signal);
       if (config.calendar) await new OutlookCalendar(access).get('/me/calendar?$select=id', call.signal);
+      if (config.driveFolder) await new OneDrive(access).root(config.driveFolder, call.signal);
       return null;
     },
     disconnect: async ([id], call) => { await credentials(call.capabilities, string(id, 'Connection')).remove(); return null; },

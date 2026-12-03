@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.notion",
+  "displayName": "Notion",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Read the selected Notion page and its descendants. Append reviewed results as Markdown.",
+    "repository": "https://github.com/Astrmira/Varin-integrations"
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.notion.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "runtime.tools",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.notion.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.notion.accounts",
+        "version": 1,
+        "tool": {
+          "name": "notion_accounts",
+          "description": "List connected accounts and the selected source.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.notion.pages",
+        "version": 1,
+        "tool": {
+          "name": "notion_pages",
+          "description": "List child pages and the expandable sections which contain pages. Use nextCursor for more results.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "path": {
+                "type": "array",
+                "items": {"type":"string","minLength":1}
+              },
+              "cursor": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.notion.read",
+        "version": 1,
+        "tool": {
+          "name": "notion_read",
+          "description": "Read a Notion page as Markdown and retain its original link and edit time. Omit the ref to read the connected page.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "array",
+                    "items": {"type":"string","minLength":1}
+                  },
+                  "id": {"type":"string","minLength":1}
+                },
+                "required": [
+                  "path",
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.notion.append",
+        "version": 1,
+        "tool": {
+          "name": "notion_append",
+          "description": "Append Markdown to the connected page or a listed descendant.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "array",
+                    "items": {"type":"string","minLength":1}
+                  },
+                  "id": {"type":"string","minLength":1}
+                },
+                "required": [
+                  "path",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "markdown": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "markdown"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.notion.deliver",
+        "version": 1,
+        "tool": {
+          "name": "notion_deliver",
+          "description": "Append the successful run's final answer to the connected Notion page or listed descendant.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "array",
+                    "items": {"type":"string","minLength":1}
+                  },
+                  "id": {"type":"string","minLength":1}
+                },
+                "required": [
+                  "path",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": true,
+            "credentials": "required"
+          }
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.notion.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.notion.settings-page",
+      "entrypoint": "astrmira.notion.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Notion",
+      "data": {
+        "slug": "notion",
+        "title": "Notion",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

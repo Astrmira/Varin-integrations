@@ -4,10 +4,13 @@ const messagingProvider = require('./messaging-provider-fixture.cjs');
 const enterpriseProvider = require('./enterprise-network-fixture.cjs');
 const overseasProvider = require('./overseas-network-fixture.cjs');
 const officeProvider = require('./office-provider-fixture.cjs');
+const workProvider = require('./work-provider-fixture.cjs').provider;
 const realFetch = globalThis.fetch;
 let mailAt;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  const work = await workProvider(url, init);
+  if (work) return work;
   const messaging = await messagingProvider(url, init);
   if (messaging) return messaging;
   const enterprise = await enterpriseProvider(url, init);

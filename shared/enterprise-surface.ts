@@ -15,6 +15,8 @@ type Options = {
   fields?: SettingFields;
   guide: string;
   conversationModes?: boolean;
+  connectedMessage?: Localized;
+  mcpPreset?: { config: object; title: Localized; instructions: Localized };
 };
 
 export function enterpriseSettings(id: string, contributions: unknown[], options: Options) {
@@ -54,6 +56,28 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
         external(text('Platform setup guide', '平台配置指南'), options.guide), form);
       const list = element('section', undefined, 'vi-list');
       root.append(setup, list);
+      if (options.mcpPreset) {
+        const preset = options.mcpPreset;
+        const section = element('section', undefined, 'vi-card');
+        const preview = element('textarea');
+        preview.readOnly = true;
+        preview.hidden = true;
+        preview.setAttribute('aria-label', text(...preset.title));
+        const copy = button(text(...preset.title), () => trigger(mount.signal, status, copy, async () => {
+          const config = JSON.stringify(preset.config, null, 2);
+          try {
+            await navigator.clipboard.writeText(config);
+            announce(status, text('Copied. Paste into Varin’s MCP configuration.', '已复制。把配置粘贴到 Varin 的 MCP 设置。'));
+          } catch {
+            preview.value = config;
+            preview.hidden = false;
+            preview.focus();
+            preview.select();
+          }
+        }));
+        section.append(element('p', text(...preset.instructions), 'vi-muted'), copy, preview);
+        root.append(section);
+      }
 
       async function refresh() {
         const rows = await host<ConnectionView[]>('status');
@@ -87,8 +111,8 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
             ...(mode?.value === 'guild' && { channelMode: 'guild' }) });
           for (const { control } of inputs) if (control.type === 'password') control.value = '';
           await refresh();
-          announce(status, text('Connected. Add a watch in Bot → Schedules & Watches to receive messages.',
-            '已连接。到 Bot 的「日程与关注」添加关注，即可接收消息。'));
+          announce(status, text(...(options.connectedMessage ?? ['Connected. Add a watch in Bot → Schedules & Watches to receive messages.',
+            '已连接。到 Bot 的「日程与关注」添加关注，即可接收消息。'])));
         });
       };
       void refresh().catch(error => { if (!mount.signal.aborted) announce(status, String(error), true); });

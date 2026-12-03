@@ -1,0 +1,28 @@
+{
+  "name": "@astrmira/varin-todoist",
+  "version": "0.1.0",
+  "description": "Read and update tasks in a Todoist project, watch changes and post task results.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.todoist.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

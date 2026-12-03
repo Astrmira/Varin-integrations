@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fork, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -10,6 +11,7 @@ import { WebSocketServer } from 'ws';
 import { enterpriseBytes, startEnterpriseGateway } from './enterprise-gateway.mjs';
 import { fileName as overseasFile, original as overseasBytes, startOverseasGateway } from './overseas-gateway.mjs';
 import { mailServers, original as imapOriginal, subject as imapSubject } from './mail-servers.mjs';
+import work from './work-provider-fixture.cjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const varin = path.resolve(process.env.VARIN_SOURCE ?? path.join(root, '..', 'Varin'));
@@ -21,14 +23,16 @@ const harness = await mkdtemp(path.join(tmpdir(), 'varin-integrations-e2e-'));
 const data = path.join(harness, 'data'), workspace = path.join(harness, 'workspace');
 const feishuLog = path.join(harness, 'feishu.jsonl');
 const messagingLog = path.join(harness, 'messaging.jsonl');
+const workLog = path.join(harness, 'work.jsonl');
 const suite = process.argv[2];
 const all = suite === undefined;
 const runLegacy = suite === 'legacy';
 const runOffice = suite === 'office';
+const runWork = suite === 'work';
 const runPersonal = all || suite === 'messaging';
 const runEnterprise = all || suite === 'enterprise';
 const runOverseas = all || suite === 'overseas';
-assert.ok(runLegacy || runOffice || runPersonal || runEnterprise || runOverseas, 'Use legacy, messaging, enterprise, overseas, or office to select a browser suite.');
+assert.ok(runLegacy || runOffice || runWork || runPersonal || runEnterprise || runOverseas, 'Use legacy, messaging, enterprise, overseas, office, or work to select a browser suite.');
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
@@ -120,11 +124,70 @@ try {
       }) } }] });
     return 'tool_calls';
   });
+  const key = (...parts) => 'bot:' + createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  let lastWorkTool, workModelCalls = 0, noteFinished = false;
+  const notePrompt = 'Create and reopen the project note';
+  const noteText = 'The parser investigation is recorded.';
+  if (runWork) {
+    const notion = key('fixture-notion-owner', work.pageId);
+    const todoist = key('fixture-todoist-owner', 'project-fixture');
+    const feishu = key('feishu', 'fixture-app', 'folder-fixture');
+    const description = [work.readme, work.issueUrl, 'https://www.notion.so/' + work.pageId, 'https://fixture.feishu.cn/docx/doc-fixture'].join('\n\n');
+    const steps = [
+      { name: 'notion_read', arguments: { connectionId: notion }, result: work.readme },
+      { name: 'feishu_docs_read', arguments: { connectionId: feishu, ref: { path: [], id: 'doc-fixture' } }, result: 'The import is asynchronous.' },
+      { name: 'todoist_create', arguments: { connectionId: todoist, title: 'Track the parser work', description }, result: 'parser-task' },
+      { name: 'notion_append', arguments: { connectionId: notion, markdown: 'Task: https://app.todoist.com/app/task/parser-task' }, result: work.pageId },
+      { name: 'github_deliver', arguments: { input: { number: 42 }, delivery: { connection: key('103', '176') } } },
+    ];
+    let next = 0;
+    provider.respond(work.caption, ({ input, event }) => {
+      workModelCalls++;
+      assert.doesNotMatch(JSON.stringify(input.messages), /fixture-(?:github|notion|todoist)-key|feishu-fixture-token/);
+      const previous = steps[next - 1], latest = input.messages.at(-1);
+      if (previous && latest?.role === 'tool') {
+        lastWorkTool = String(latest.content);
+        if (previous.result) assert.ok(lastWorkTool.includes(previous.result), lastWorkTool);
+      }
+      const current = steps[next++];
+      if (!current) { event({ content: work.finalAnswer }); return; }
+      const { name, arguments: args } = current;
+      event({ tool_calls: [{ index: 0, id: 'work_' + next, type: 'function', function: { name: 'tool_invoke',
+        arguments: JSON.stringify({ name, arguments: args }) } }] });
+      return 'tool_calls';
+    });
+    provider.respond(notePrompt, ({ input, event }) => {
+      if (!input.tools?.some(tool => tool.function?.name === 'tool_invoke')) {
+        event({ content: 'Project note' });
+        return;
+      }
+      const args = { vault: 'Fixture vault', path: 'Parser #42.md' };
+      const latest = input.messages.at(-1);
+      const result = latest?.role === 'tool' ? JSON.parse(String(latest.content)) : null;
+      const step = result?.content?.name === 'obsidian_read_note' ? 2 : result?.content?.name === 'obsidian_create_note' ? 1 : 0;
+      if (step === 1) {
+        assert.equal(result.outcome, 'succeeded', String(latest.content));
+        assert.match(String(latest.content), /obsidian:\/\/open\?vault=Fixture%20vault&file=Parser%20%2342\.md/);
+      } else if (step === 2) {
+        assert.ok(String(latest.content).includes(noteText), String(latest.content));
+        noteFinished = true;
+        event({ content: 'The vault note is saved and readable.' });
+        return;
+      }
+      const name = step === 0 ? 'obsidian_create_note' : 'obsidian_read_note';
+      event({ tool_calls: [{ index: 0, id: 'note_' + step, type: 'function', function: { name: 'tool_invoke',
+        arguments: JSON.stringify({ name, arguments: { ...args, ...(step === 0 && { markdown: noteText }) } }) } }] });
+      return 'tool_calls';
+    });
+  }
   const settings = {
     'models.json': { channels: [{ id: 'fixture', name: 'Local fixture', enabled: true, type: 'openai-compatible', baseUrl: `${provider.url}/v1`,
       authentication: { kind: 'none' }, parameters: {}, models: [{ id: 'fixture-chat', name: 'Fixture Chat', enabled: true, operations: ['chat'] }] }] },
     'agent-settings.json': { defaultProvider: 'fixture', defaultModel: 'fixture-chat', harness: {
-      permissions: { mode: 'normal', rules: channels.map(channel => ({ tool: deliveryTool(channel), decision: 'allow' })) },
+      permissions: { mode: 'normal', rules: [...channels.map(deliveryTool),
+        ...(runWork ? ['notion_read', 'feishu_docs_read', 'todoist_create', 'notion_append', 'github_deliver',
+          'obsidian_create_note', 'obsidian_read_note', 'file_write', 'file_read'] : [])]
+        .map(tool => ({ tool, decision: 'allow' })) },
     } },
     'settings.json': { autoUpdateChecksEnabled: false, shortcutOverrides: { open_settings: 'mod+comma' },
       projects: [{ id: 'fixture-workspace', label: 'Fixture workspace', path: workspace }] },
@@ -140,6 +203,7 @@ try {
       ...(overseas && { INTEGRATIONS_OVERSEAS_GATEWAY: overseas.gateway, INTEGRATIONS_OVERSEAS_SIGNAL: overseas.signal,
         INTEGRATIONS_OVERSEAS_JWKS: overseas.jwks }),
       ...(office && { NODE_EXTRA_CA_CERTS: path.join(harness, 'mail-ca.pem'), INTEGRATIONS_TEST_OFFICE_LOG: messagingLog }),
+      ...(runWork && { INTEGRATIONS_TEST_WORK_LOG: workLog }),
       VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
       VARIN_DIST_DIR: path.join(varin, 'artifacts/build/frontend'), VARIN_KERNEL_PATH: kernel },
   });
@@ -168,7 +232,9 @@ try {
     return body;
   }
 
-  for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...(office ? ['caldav', 'google-workspace'] : []), ...channels.map(channel => channel.slug)]) {
+  const projectPlugins = ['github', 'todoist', 'notion', 'feishu-docs', 'obsidian', 'google-workspace', 'microsoft-365'];
+  for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...(office ? ['caldav', 'google-workspace'] : []),
+    ...(runWork ? projectPlugins : []), ...channels.map(channel => channel.slug)]) {
     const manifest = JSON.parse(await readFile(path.join(root, 'plugins', slug, 'varin.extension.json'), 'utf8'));
     const publish = path.join(root, 'artifacts', slug, manifest.version);
     const archive = `${manifest.id}-${manifest.version}-any-any.tgz`;
@@ -221,6 +287,114 @@ try {
   }
   const readLog = file => readFile(file, 'utf8').then(raw => raw.trim().split('\n').filter(Boolean).map(line => JSON.parse(line)),
     error => error.code === 'ENOENT' ? [] : Promise.reject(error));
+
+  async function finishAuthorization(name, code, checkAuth = () => {}) {
+    const link = page.getByRole('link', { name }), authorize = page.getByRole('button', { name: 'Authorize', exact: true });
+    await expect(async () => {
+      if (await link.isVisible()) return;
+      if (await authorize.isEnabled({ timeout: 1600 })) await authorize.click({ timeout: 1600 });
+      await expect(link, (await page.locator('.vi-status:visible').allTextContents()).join(' ')).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 18_000 });
+    const href = await link.getAttribute('href', { timeout: 15_000 });
+    const authorization = new URL(href), callback = new URL(authorization.searchParams.get('redirect_uri'));
+    assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
+    checkAuth(authorization.searchParams);
+    callback.searchParams.set('state', authorization.searchParams.get('state'));
+    callback.searchParams.set('code', code);
+    await page.getByLabel('Callback address', { exact: true }).fill(callback.href);
+    await page.getByRole('button', { name: 'Finish authorization', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({ timeout: 15_000 });
+  }
+
+  if (runWork) {
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    async function connect(title, connection, values, mobile = false) {
+      await nav.getByRole('button', { name: title, exact: true }).click();
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      const visible = page.getByText(connection, { exact: true });
+      await expect(async () => {
+        if (await visible.isVisible()) return;
+        for (const [label, value] of Object.entries({ 'Connection name': connection, ...values }))
+          await page.getByLabel(label, { exact: true }).fill(value, { timeout: 2500 });
+        await page.getByRole('button', { name: 'Connect', exact: true }).click({ timeout: 2500 });
+        await expect(visible, (await page.locator('.vi-status:visible').allTextContents()).join(' ')).toBeVisible({ timeout: 3000 });
+      }).toPass({ timeout: 18_000 });
+    }
+    await connect('GitHub', 'Fixture repository', { 'Repository (owner/repo)': 'fixture-team/fixture-project', 'Personal access token': 'fixture-github-key' });
+    const presetButton = page.getByRole('button', { name: 'Copy GitHub MCP configuration', exact: true });
+    await presetButton.click();
+    const preset = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+    assert.equal(preset.mcpServers['github-project'].headers['X-MCP-Readonly'], 'true');
+    assert.doesNotMatch(JSON.stringify(preset), /fixture-github-key/);
+    await connect('Todoist', 'Fixture tasks', { 'Project ID': 'project-fixture', 'Personal API token': 'fixture-todoist-key' });
+    await connect('Notion', 'Fixture notes', { 'Root page link or ID': work.pageId, 'Notion integration token': 'fixture-notion-key' });
+    await connect('Feishu & Lark Docs', 'Fixture design folder', {
+      'Platform (feishu or lark)': 'feishu', 'App ID': 'fixture-app', 'App Secret': 'fixture-secret', 'Drive folder link or token': 'folder-fixture',
+    }, true);
+    assert.ok(await page.getByLabel('Drive folder link or token').evaluate(input => input.getBoundingClientRect().right <= innerWidth));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const field = name => page.getByLabel(name, { exact: true });
+    await nav.getByRole('button', { name: 'Google Workspace', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Watch source', exact: true }).selectOption('drive');
+    await field('Watch connection name').fill('Fixture Drive');
+    await field('Drive folder link or ID').fill('google-project');
+    await field('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
+    await page.getByRole('button', { name: 'Connect a Drive folder', exact: true }).click();
+    await finishAuthorization('Open Google sign-in', 'fixture-code', params => {
+      assert.match(params.get('scope'), /googleapis.com\/auth\/drive\.readonly/);
+    });
+    await page.getByRole('button', { name: 'Check folder', exact: true }).click();
+    await expect(page.getByText('Reading Fixture Google folder', { exact: true })).toBeVisible();
+
+    await nav.getByRole('button', { name: 'Microsoft 365', exact: true }).click();
+    await field('Connection name').fill('Fixture OneDrive');
+    await field('Application ID').fill('077c29ed-3026-4ee0-a8a5-312e9f78bc2d');
+    await page.getByRole('combobox', { name: 'Connect', exact: true }).selectOption('drive');
+    await field('OneDrive folder path').fill('Projects/Fixture');
+    await page.getByRole('button', { name: 'Add connection', exact: true }).click();
+    await finishAuthorization('Open Microsoft sign-in', 'ms-work-code', params => {
+      const scope = params.get('scope');
+      assert.match(scope, /\bFiles\.Read\b/);
+      assert.doesNotMatch(scope, /\b(?:Mail|Calendars)\./);
+    });
+    await page.getByRole('button', { name: 'Check connection', exact: true }).click();
+    await expect(page.getByText('Microsoft Graph accepted this connection.', { exact: true })).toBeVisible();
+
+    await nav.getByRole('button', { name: 'Obsidian', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Obsidian link format' })).toBeVisible();
+
+    const { entry, arrange, put } = await createWatch('astrmira.github', 'items', { name: 'Fixture project workflow', repeat: 'each', filter: { kind: 'issue', number: 42 },
+      instruction: work.caption + '. Read the project materials, create a task, then return the result to the source issue.' });
+    const watch = await put();
+    const note = await nativePost('/api/threads/create', { key: 'obsidian-project' });
+    const location = await nativePost('/api/threads/source/resolve', { ...note, resourceOwner: { kind: 'local' }, path: workspace });
+    const prepared = await nativePost('/api/threads/source/prepare', { ...note, key: 'prepare-vault', resourceOwner: location.resourceOwner,
+      workspaceId: location.workspaceId, mode: 'live_root', content: { mode: 'saved-files' }, captureScopes: [] });
+    await nativePost('/api/threads/submit', { ...note, key: 'write-and-read-note', expectedHead: null,
+      text: notePrompt, model: { providerId: 'fixture', modelId: 'fixture-chat' }, source: prepared.source });
+    await expect.poll(() => noteFinished, { timeout: 30_000 }).toBe(true);
+    assert.equal(await readFile(path.join(workspace, 'Parser #42.md'), 'utf8'), noteText);
+    console.log('Verified Google Drive and OneDrive folder connections and an Obsidian note round-trip in the active Varin workspace.');
+
+    try {
+      await expect.poll(async () => JSON.stringify(await occurrence(arrange, watch)), { timeout: 65_000 }).toContain(work.caption);
+      await expect.poll(async () => (await readLog(workLog)).map(row => row.action), { timeout: 30_000 })
+        .toEqual(['notion-read', 'todoist-command', 'notion-append', 'github-comment']);
+      const [, task, note, comment] = await readLog(workLog);
+      assert.equal(task.type, 'item_add');
+      assert.equal(task.args.project_id, 'project-fixture');
+      assert.ok(task.args.description.includes(work.issueUrl));
+      assert.match(note.insert_content.content, /todoist.com\/app\/task\/parser-task/);
+      assert.equal(comment.body.split('\n\n')[0], work.finalAnswer);
+    } catch (error) {
+      const thread = await nativePost('/api/threads/messages/list', { ...entry, request: { kind: 'recent', limit: 10 } }).catch(() => null);
+      console.error(JSON.stringify({ workModelCalls, lastWorkTool, log: await readLog(workLog), thread,
+        occurrence: await occurrence(arrange, watch) }).slice(0, 13_000));
+      throw error;
+    }
+    console.log('Verified a GitHub watch reading Notion and Feishu Docs, opening a Todoist task, appending to Notion, and returning the result to GitHub.');
+
+  }
 
   if (runPersonal) {
     await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Telegram', exact: true }).click();
@@ -462,22 +636,6 @@ try {
     await configureOffice('Calendar (CalDAV)', 'Fixture CalDAV account', { 'CalDAV server URL': 'https://caldav.fixture.invalid/',
       Username: 'calendar-owner', 'Password or app password': 'fixture-calendar-password', 'Calendar for Bot watches (optional)': 'Work' });
 
-    async function finishAuthorization(name, code) {
-      const link = page.getByRole('link', { name }), authorize = page.getByRole('button', { name: 'Authorize', exact: true });
-      await expect(async () => {
-        if (await link.isVisible()) return;
-        if (await authorize.isEnabled({ timeout: 1600 })) await authorize.click({ timeout: 1600 });
-        await expect(link, (await page.locator('.vi-status:visible').allTextContents()).join(' ')).toBeVisible({ timeout: 3000 });
-      }).toPass({ timeout: 18_000 });
-      const href = await link.getAttribute('href', { timeout: 15_000 });
-      const authorization = new URL(href), callback = new URL(authorization.searchParams.get('redirect_uri'));
-      assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
-      callback.searchParams.set('state', authorization.searchParams.get('state'));
-      callback.searchParams.set('code', code);
-      await field('Callback address').fill(callback.href);
-      await page.getByRole('button', { name: 'Finish authorization', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({ timeout: 15_000 });
-    }
     await nav.getByRole('button', { name: 'Microsoft 365', exact: true }).click();
     await field('Connection name').fill('Fixture Outlook');
     await field('Application ID').fill('077c29ed-3026-4ee0-a8a5-312e9f78bc2d');
@@ -610,7 +768,7 @@ try {
 
 if (all) {
   // Isolate these runs from the long-lived messaging watches and their provider fixtures.
-  for (const name of ['legacy', 'office']) {
+  for (const name of ['legacy', 'office', 'work']) {
     const suite = spawn(process.execPath, [import.meta.filename, name], { stdio: 'inherit', windowsHide: true });
     const [code] = await once(suite, 'exit');
     assert.equal(code, 0, 'The ' + name + ' browser suite failed.');

@@ -2,23 +2,28 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { VarinCredentialAuthenticationCall, VarinCredentialAuthenticationResult, VarinCredentialValue } from '@varin/extension-contract';
 import { calendarRange } from '../../../shared/calendar-time.js';
 import { readJson, record, string } from '../../../shared/host.js';
+import { drivePath } from './drive.js';
 
-export type App = { clientId: string; tenant: string; mail: boolean; calendar: boolean; range?: { start: string; end: string } };
+export type App = { clientId: string; tenant: string; mail: boolean; calendar: boolean; range?: { start: string; end: string }; driveFolder?: string };
 export type Token = Extract<VarinCredentialValue, { kind: 'oauth' }>;
 const redirect = 'http://localhost:53683/microsoft-365/callback';
 const scopes = (app: App) => ['offline_access', 'https://graph.microsoft.com/User.Read',
   ...(app.mail ? ['https://graph.microsoft.com/Mail.ReadWrite', 'https://graph.microsoft.com/Mail.Send'] : []),
-  ...(app.calendar ? ['https://graph.microsoft.com/Calendars.ReadWrite'] : [])].join(' ');
+  ...(app.calendar ? ['https://graph.microsoft.com/Calendars.ReadWrite'] : []),
+  ...(app.driveFolder ? ['https://graph.microsoft.com/Files.Read'] : [])].join(' ');
 
 export function application(input: Record<string, unknown>): App {
   const clientId = string(input.clientId, 'Application ID').trim().toLowerCase();
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(clientId)) throw new Error('Enter the Entra application (client) ID.');
   const tenant = typeof input.tenant === 'string' && input.tenant.trim() ? input.tenant.trim().toLowerCase() : 'common';
   if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(tenant)) throw new Error('Enter the Entra tenant ID or domain.');
-  const mail = input.product !== 'calendar', calendar = input.product !== 'mail';
+  const filesOnly = input.product === 'drive';
+  const mail = !filesOnly && input.product !== 'calendar', calendar = !filesOnly && input.product !== 'mail';
+  const driveFolder = filesOnly || typeof input.driveFolder === 'string' && input.driveFolder.trim() ? drivePath(input.driveFolder) : undefined;
   const wantsRange = calendar && (input.start || input.end);
   const range = wantsRange ? calendarRange(input.start, input.end) : undefined;
-  return { clientId, tenant, mail, calendar, ...(range && { range: { start: range.from.date.toISOString(), end: range.until.date.toISOString() } }) };
+  return { clientId, tenant, mail, calendar, ...(driveFolder && { driveFolder }),
+    ...(range && { range: { start: range.from.date.toISOString(), end: range.until.date.toISOString() } }) };
 }
 
 const endpoint = (app: App) => 'https://login.microsoftonline.com/' + app.tenant + '/oauth2/v2.0/';

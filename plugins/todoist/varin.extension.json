@@ -1,0 +1,413 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.todoist",
+  "displayName": "Todoist",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Read and update tasks in a Todoist project, watch changes and post task results.",
+    "repository": "https://github.com/Astrmira/Varin-integrations"
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.todoist.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "runtime.tools",
+      "varin.events",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.todoist.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1}
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "changed": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {"type":"string","minLength":1},
+                  "change": {
+                    "enum": [
+                      "upsert",
+                      "completed",
+                      "removed"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "tasks",
+                "displayName": "Todoist task changes",
+                "receiveMethod": "receive",
+                "connectionsMethod": "connections",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {"type":"string","minLength":1},
+                    "change": {
+                      "enum": [
+                        "upsert",
+                        "completed",
+                        "removed"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.todoist.accounts",
+        "version": 1,
+        "tool": {
+          "name": "todoist_accounts",
+          "description": "List connected accounts and the selected source.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.todoist.project",
+        "version": 1,
+        "tool": {
+          "name": "todoist_project",
+          "description": "Read the connected project.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.todoist.tasks",
+        "version": 1,
+        "tool": {
+          "name": "todoist_tasks",
+          "description": "List active tasks in the connected project. Use nextCursor to continue.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "cursor": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.todoist.read",
+        "version": 1,
+        "tool": {
+          "name": "todoist_read",
+          "description": "Read a task and its comments from the connected project.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "taskId": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "read",
+          "completion": "result"
+        }
+      },
+      {
+        "id": "astrmira.todoist.create",
+        "version": 1,
+        "tool": {
+          "name": "todoist_create",
+          "description": "Create a task in the connected project. Use Todoist due expressions or a calendar date.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "title": {"type":"string","minLength":1},
+              "description": {
+                "type": "string"
+              },
+              "due": {"type":"string","minLength":1},
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            },
+            "required": [
+              "connectionId",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.todoist.update",
+        "version": 1,
+        "tool": {
+          "name": "todoist_update",
+          "description": "Update task fields. Omit fields to preserve them.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "taskId": {"type":"string","minLength":1},
+              "title": {"type":"string","minLength":1},
+              "description": {
+                "type": "string"
+              },
+              "due": {"type":"string","minLength":1},
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            },
+            "required": [
+              "connectionId",
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.todoist.complete",
+        "version": 1,
+        "tool": {
+          "name": "todoist_complete",
+          "description": "Complete a task. Todoist advances recurring tasks to their next occurrence.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "taskId": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.todoist.comment",
+        "version": 1,
+        "tool": {
+          "name": "todoist_comment",
+          "description": "Post a comment on an existing task in the connected project.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "taskId": {"type":"string","minLength":1},
+              "text": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "taskId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report"
+        }
+      },
+      {
+        "id": "astrmira.todoist.deliver",
+        "version": 1,
+        "tool": {
+          "name": "todoist_deliver",
+          "description": "Post the task's final answer on the originating Todoist task after the run succeeds.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "taskId": {"type":"string","minLength":1},
+              "note": {"type":"string","minLength":1}
+            },
+            "required": [
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true,
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": true,
+            "credentials": "required"
+          }
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.todoist.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.todoist.settings-page",
+      "entrypoint": "astrmira.todoist.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Todoist",
+      "data": {
+        "slug": "todoist",
+        "title": "Todoist",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

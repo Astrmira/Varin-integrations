@@ -9,8 +9,8 @@ export default defineSurfaceExtension(context => {
   const host = hostClient(context, 'astrmira.google-workspace.connection');
   context.contribute(manifest.contributions[0] as VarinExtensionStaticContribution, defineSettingsPageMount((container, mount) => {
     const { root, status } = panel(container, 'Google Workspace', text(
-      'Set up Google’s official tools, or connect Gmail and Google Calendar to Bot watches on this Host.',
-      '设置 Google 官方工具，或在当前 Host 为 Bot 连接 Gmail 和 Google 日历关注。'));
+      'Set up Google’s official tools, connect a Drive folder, or add Gmail and Calendar watches.',
+      '设置 Google 官方工具、连接 Drive 资料目录，或添加 Gmail 和日历关注。'));
     const presets = element('section', undefined, 'vi-card');
     presets.append(element('h3', text('Workspace tools', 'Workspace 工具')),
       element('p', text('Select the products you use. Add the generated configuration in Settings → MCP and sign in there. Each entry keeps its own selected account.',
@@ -71,11 +71,12 @@ export default defineSurfaceExtension(context => {
 
     const watches = element('section', undefined, 'vi-card');
     watches.append(element('h3', text('Mail and calendar watches', '邮件和日历关注')),
-      element('p', text('Authorize a read-only watch with a Desktop OAuth client JSON. Enable the Gmail or Calendar API for the source you pick. Then choose the source in Bot → Schedules & Watches.',
-        '使用桌面 OAuth 客户端 JSON 授权只读关注，先在项目中启用对应的 Gmail 或 Calendar API。授权后在 Bot 的「日程与关注」选择来源。'), 'vi-muted'));
-    const name = element('input'), json = element('textarea'), originalsLabel = element('input'), calendarId = element('input');
+      element('p', text('Use a Desktop OAuth client JSON and enable the API of the source you pick. Drive files stay within the configured folder.',
+        '使用桌面 OAuth 客户端 JSON，并启用所选来源的 API。Drive 工具会在所选目录中读取资料。'), 'vi-muted'));
+    const name = element('input'), json = element('textarea'), originalsLabel = element('input'), calendarId = element('input'), driveFolder = element('input');
     const kind = element('select');
-    for (const [value, title] of [['gmail', text('Gmail inbox', 'Gmail 收件箱')], ['calendar', text('Google Calendar', 'Google 日历')]]) {
+    for (const [value, title] of [['gmail', text('Gmail inbox', 'Gmail 收件箱')], ['calendar', text('Google Calendar', 'Google 日历')],
+      ['drive', text('Google Drive folder', 'Google Drive 目录')]]) {
       const option = element('option', title); option.value = value!; kind.append(option);
     }
     json.spellcheck = false;
@@ -83,11 +84,12 @@ export default defineSurfaceExtension(context => {
     const authView = element('div', undefined, 'vi-card');
     authView.hidden = true;
     const mailOptions = element('div', undefined, 'vi-form'), calendarOptions = label(text('Calendar ID (defaults to primary)', '日历 ID（默认主日历）'), calendarId);
+    const driveOptions = label(text('Drive folder link or ID', 'Drive 目录链接或 ID'), driveFolder);
     mailOptions.append(label(text('Gmail label for original attachments (optional)', '导入原件的 Gmail 标签（可选）'), originalsLabel),
       element('p', text('Use an existing Gmail label. New inbox mail with that label includes original files; other mail contributes sender and subject only.',
         '填写已有的 Gmail 标签名称。带该标签的新邮件会附上原件，其余邮件只接纳发件人和主题。'), 'vi-muted'));
     watches.append(label(text('Watch source', '关注来源'), kind), label(text('Watch connection name', '关注连接名称'), name),
-      label(text('Desktop OAuth client JSON', '桌面 OAuth 客户端 JSON'), json), mailOptions, calendarOptions);
+      label(text('Desktop OAuth client JSON', '桌面 OAuth 客户端 JSON'), json), mailOptions, calendarOptions, driveOptions);
 
     async function authScreen(connectionId: string, initial: VarinCredentialAuthorizationState) {
       if (mount.signal.aborted) return;
@@ -152,10 +154,11 @@ export default defineSurfaceExtension(context => {
         const line = element('div', undefined, 'vi-row');
         line.append(element('strong', item.displayName), element('span', item.connected ? text('Connected', '已连接') : text('Authorization needed', '待授权'), 'vi-muted'));
         if (item.connected) {
-          const test = button(item.connectionId.startsWith('calendar:') ? text('Check calendar', '检查日历') : text('Check mailbox', '检查邮箱'),
+          const test = button(item.connectionId.startsWith('calendar:') ? text('Check calendar', '检查日历') :
+            item.connectionId.startsWith('drive:') ? text('Check folder', '检查目录') : text('Check mailbox', '检查邮箱'),
             () => trigger(mount.signal, status, test, async () => {
-            const value = await host<{ email?: string; calendar?: string }>('test', item.connectionId);
-            const name = value.calendar ?? value.email ?? item.displayName;
+            const value = await host<{ email?: string; calendar?: string; folder?: string }>('test', item.connectionId);
+            const name = value.folder ?? value.calendar ?? value.email ?? item.displayName;
             announce(status, text('Reading ' + name, '可读取 ' + name));
           }));
           const disconnect = button(text('Disconnect', '断开'), () => trigger(mount.signal, status, disconnect, async () => {
@@ -175,16 +178,17 @@ export default defineSurfaceExtension(context => {
       try { client = JSON.parse(json.value) as JsonValue; }
       catch { throw new Error(text('Paste the complete Desktop OAuth client JSON downloaded from Google Cloud.', '请粘贴从 Google Cloud 下载的完整桌面 OAuth 客户端 JSON。')); }
       const created = await host<{ connectionId: string }>('connect', { client, displayName: name.value, kind: kind.value,
-        originalsLabel: originalsLabel.value, calendar: calendarId.value });
-      json.value = name.value = originalsLabel.value = calendarId.value = '';
+        originalsLabel: originalsLabel.value, calendar: calendarId.value, driveFolder: driveFolder.value });
+      json.value = name.value = originalsLabel.value = calendarId.value = driveFolder.value = '';
       await refresh();
       await authorize(created.connectionId);
     }), true);
     kind.onchange = () => {
-      const calendar = kind.value === 'calendar';
-      mailOptions.style.display = calendar ? 'none' : '';
-      calendarOptions.style.display = calendar ? '' : 'none';
-      begin.textContent = calendar ? text('Connect a calendar', '连接日历') : text('Connect a mailbox', '连接邮箱');
+      mailOptions.style.display = kind.value === 'gmail' ? '' : 'none';
+      calendarOptions.style.display = kind.value === 'calendar' ? '' : 'none';
+      driveOptions.style.display = kind.value === 'drive' ? '' : 'none';
+      begin.textContent = kind.value === 'drive' ? text('Connect a Drive folder', '连接 Drive 目录') :
+        kind.value === 'calendar' ? text('Connect a calendar', '连接日历') : text('Connect a mailbox', '连接邮箱');
     };
     kind.dispatchEvent(new Event('change'));
     watches.append(begin, rows, authView);

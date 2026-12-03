@@ -1,0 +1,28 @@
+{
+  "name": "@astrmira/varin-notion",
+  "version": "0.1.0",
+  "description": "Read the selected Notion page and its descendants. Append reviewed results as Markdown.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.notion.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

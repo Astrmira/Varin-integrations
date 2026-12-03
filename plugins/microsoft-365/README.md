@@ -7,3 +7,9 @@ Use outlook_folders, outlook_search and outlook_read to inspect mail. Save a dra
 Use outlook_calendars and outlook_events to query calendars and recurring occurrences. Create, update and delete events. For a primary calendar watch, enter a date range in the connection. Choose **Outlook inbox** or **Outlook calendar changes** in Bot → Schedules & Watches. Mail watches track new messages in Inbox. Calendar watches track changes in the chosen range. A removed item might have left the range rather than been deleted.
 
 [Immutable Outlook IDs](https://learn.microsoft.com/en-us/graph/outlook-immutable-id) · [Calendar change tracking](https://learn.microsoft.com/en-us/graph/delta-query-events)
+
+## Project materials from OneDrive
+
+Include delegated Files.Read in the Entra app. Choose **OneDrive folder only**, or add a folder path to an Outlook connection. Enter the path relative to your OneDrive, for example Projects/Varin. Enter a single slash only when you want the whole drive as the connected folder. Authorize the new connection so Microsoft includes the file-reading scope.
+
+Use onedrive_accounts and onedrive_list to locate files inside the connected folder. Use onedrive_read to bring the original bytes into Varin with the source link and version. A file moved outside that folder must be reopened from a connection that covers its new location. [OneDrive folder listing](https://learn.microsoft.com/en-us/graph/api/driveitem-list-children?view=graph-rest-1.0)

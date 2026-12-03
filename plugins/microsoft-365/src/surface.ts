@@ -8,25 +8,32 @@ export default defineSurfaceExtension(context => {
   const host = hostClient(context, 'astrmira.microsoft-365.connection');
   context.contribute(manifest.contributions[0] as VarinExtensionStaticContribution, defineSettingsPageMount((container, mount) => {
     const { root, status } = panel(container, 'Microsoft 365',
-      text('Connect Outlook email and calendars with your Microsoft account.', '用 Microsoft 账号连接 Outlook 邮箱和日历。'));
+      text('Connect Outlook email, calendars or a OneDrive project folder with your Microsoft account.', '用 Microsoft 账号连接 Outlook 邮箱、日历或 OneDrive 项目目录。'));
     const form = element('form', undefined, 'vi-form vi-card'), list = element('section', undefined, 'vi-list'), authorization = element('section', undefined, 'vi-card');
     authorization.hidden = true;
-    const name = element('input'), id = element('input'), tenant = element('input'), product = element('select'), start = element('input'), end = element('input');
+    const name = element('input'), id = element('input'), tenant = element('input'), product = element('select'), start = element('input'), end = element('input'),
+      driveFolder = element('input');
     name.required = id.required = true;
     start.type = end.type = 'date';
-    for (const [value, title] of [['both', text('Mail and calendar', '邮件和日历')], ['mail', text('Mail only', '仅邮件')], ['calendar', text('Calendar only', '仅日历')]]) {
+    for (const [value, title] of [['both', text('Mail and calendar', '邮件和日历')], ['mail', text('Mail only', '仅邮件')],
+      ['calendar', text('Calendar only', '仅日历')], ['drive', text('OneDrive folder only', '仅 OneDrive 目录')]]) {
       const option = element('option', title); option.value = value!; product.append(option);
     }
     const range = element('section', undefined, 'vi-form');
     range.append(element('h3', text('Calendar watch range (optional)', '日历关注范围（可选）')),
       element('p', text('Choose a start and end date to watch changes in your primary calendar.', '选择起止日期，关注主日历在此范围内的变化。'), 'vi-muted'),
       label(text('Watch start date', '关注开始日期'), start), label(text('Watch end date', '关注结束日期'), end));
-    product.onchange = () => { range.hidden = product.value === 'mail'; };
+    product.onchange = () => {
+      range.style.display = ['mail', 'drive'].includes(product.value) ? 'none' : '';
+      driveFolder.required = product.value === 'drive';
+    };
+    driveFolder.placeholder = 'Projects/Varin';
     const submit = button(text('Add connection', '添加连接'), undefined, true); submit.type = 'submit';
     form.append(external(text('Microsoft Entra app setup', 'Microsoft Entra 应用配置'),
       'https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app'),
       label(text('Connection name', '连接名称'), name), label(text('Application ID', '应用 ID'), id),
-      label(text('Tenant ID or domain (optional)', '租户 ID 或域名（可选）'), tenant), label(text('Connect', '连接内容'), product), range, submit);
+      label(text('Tenant ID or domain (optional)', '租户 ID 或域名（可选）'), tenant), label(text('Connect', '连接内容'), product), range,
+      label(text('OneDrive folder path', 'OneDrive 文件夹路径'), driveFolder), submit);
     root.append(form, authorization, list);
     async function waitFor(initial: VarinCredentialAuthorizationState, payload: { connectionId: string; authorizationId: string },
       waiting: (state: VarinCredentialAuthorizationState) => boolean) {
@@ -95,7 +102,7 @@ export default defineSurfaceExtension(context => {
       event.preventDefault();
       trigger(mount.signal, status, submit, async () => {
         await host('connect', { displayName: name.value, clientId: id.value, tenant: tenant.value,
-          product: product.value, start: start.value, end: end.value });
+          product: product.value, start: start.value, end: end.value, driveFolder: driveFolder.value });
         await refresh();
         announce(status, text('Choose Authorize to sign in to the new connection.', '选择「授权」登录新连接。'));
       });

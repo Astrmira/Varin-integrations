@@ -5,6 +5,10 @@ export const products = {
     read: ['calendar.calendarlist.readonly', 'calendar.events.freebusy', 'calendar.events.readonly'], write: ['calendar.events'] },
   people: { title: 'Google People', url: 'https://people.googleapis.com/mcp/v1', read: ['contacts.readonly', 'userinfo.profile'], write: [] },
   tasks: { title: 'Google Tasks', url: 'https://tasksmcp.googleapis.com/mcp/v1', read: ['tasks.readonly'], write: ['tasks'] },
+  drive: { title: 'Google Drive', url: 'https://drivemcp.googleapis.com/mcp/v1', read: ['drive.readonly'], write: ['drive.file'] },
+  docs: { title: 'Google Docs', url: 'https://docsmcp.googleapis.com/mcp/v1', read: ['documents.readonly', 'drive.readonly'], write: ['documents', 'drive.file'] },
+  sheets: { title: 'Google Sheets', url: 'https://sheetsmcp.googleapis.com/mcp/v1', read: ['spreadsheets.readonly', 'drive.readonly'], write: ['spreadsheets', 'drive.file'] },
+  slides: { title: 'Google Slides', url: 'https://slidesmcp.googleapis.com/mcp/v1', read: ['presentations.readonly', 'drive.readonly'], write: ['presentations', 'drive.file'] },
 } as const;
 
 export type Product = keyof typeof products;

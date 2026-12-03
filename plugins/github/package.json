@@ -1,0 +1,28 @@
+{
+  "name": "@astrmira/varin-github",
+  "version": "0.1.0",
+  "description": "Read a selected repository and watch issues and pull requests. Create issues and return results to the original discussion.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.github.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

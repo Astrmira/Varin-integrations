@@ -1,0 +1,28 @@
+{
+  "name": "@astrmira/varin-feishu-docs",
+  "version": "0.1.0",
+  "description": "Browse one selected Feishu or Lark folder, read documents and import original files.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.feishu-docs.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}
