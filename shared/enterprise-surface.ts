@@ -16,7 +16,7 @@ type Options = {
   guide: string;
   conversationModes?: boolean;
   connectedMessage?: Localized;
-  mcpPreset?: { config: object; title: Localized; instructions: Localized };
+  mcpPreset?: { catalogId: string; config: object; title: Localized; instructions: Localized };
 };
 
 export function enterpriseSettings(id: string, contributions: unknown[], options: Options) {
@@ -56,7 +56,14 @@ export function enterpriseSettings(id: string, contributions: unknown[], options
         external(text('Platform setup guide', '平台配置指南'), options.guide), form);
       const list = element('section', undefined, 'vi-list');
       root.append(setup, list);
-      if (options.mcpPreset) {
+      if (options.mcpPreset && mount.props.openMcpCatalog) {
+        const target = options.mcpPreset.catalogId;
+        const section = element('section', undefined, 'vi-card');
+        section.append(element('p', text('Search code and read repository discussions with the official MCP integration.',
+          '可通过官方 MCP 搜索代码并阅读仓库讨论。'), 'vi-muted'),
+        button(text('Open official MCP integration', '打开官方 MCP 集成'), () => mount.props.openMcpCatalog?.(target), true));
+        root.append(section);
+      } else if (options.mcpPreset) {
         const preset = options.mcpPreset;
         const section = element('section', undefined, 'vi-card');
         const preview = element('textarea');

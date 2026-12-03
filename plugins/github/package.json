@@ -1,6 +1,6 @@
 {
   "name": "@astrmira/varin-github",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read a selected repository and watch issues and pull requests. Create issues and return results to the original discussion.",
   "private": true,
   "type": "module",

@@ -24,15 +24,17 @@ const data = path.join(harness, 'data'), workspace = path.join(harness, 'workspa
 const feishuLog = path.join(harness, 'feishu.jsonl');
 const messagingLog = path.join(harness, 'messaging.jsonl');
 const workLog = path.join(harness, 'work.jsonl');
+const mcpLog = path.join(harness, 'mcp.jsonl');
 const suite = process.argv[2];
 const all = suite === undefined;
 const runLegacy = suite === 'legacy';
 const runOffice = suite === 'office';
 const runWork = suite === 'work';
+const runMcp = suite === 'mcp';
 const runPersonal = all || suite === 'messaging';
 const runEnterprise = all || suite === 'enterprise';
 const runOverseas = all || suite === 'overseas';
-assert.ok(runLegacy || runOffice || runWork || runPersonal || runEnterprise || runOverseas, 'Use legacy, messaging, enterprise, overseas, office, or work to select a browser suite.');
+assert.ok(runLegacy || runOffice || runWork || runMcp || runPersonal || runEnterprise || runOverseas, 'Select messaging, enterprise, overseas, legacy, office, work, or mcp.');
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
@@ -125,6 +127,25 @@ try {
     return 'tool_calls';
   });
   const key = (...parts) => 'bot:' + createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  const catalogLookup = 'Look up the source with the official Context7 connection';
+  const catalogReply = 'The official Context7 tool is ready in this conversation.';
+  if (runMcp) provider.respond(catalogLookup, ({ input, event }) => {
+    if (!input.tools?.some(tool => tool.function?.name === 'mcp_discover')) {
+      event({ content: 'Official MCP lookup' }); return;
+    }
+    const source = input.messages.at(-1);
+    if (String(source?.content).includes('The official connection returned a source.')) {
+      event({ content: catalogReply }); return;
+    }
+    const result = source?.role === 'tool' ? JSON.parse(String(source.content)) : undefined;
+    const tool = result?.content?.tools?.find(item => item.server === 'context7' && item.tool === 'lookup');
+    if (result) assert.ok(tool, String(source.content));
+    event({ tool_calls: [{ index: 0, id: tool ? 'catalog_call' : 'catalog_discover', type: 'function', function: {
+      name: tool ? 'mcp_call' : 'mcp_discover',
+      arguments: JSON.stringify(tool ? { server: tool.server, tool: tool.tool, schemaVersion: tool.schemaVersion, arguments: {} } : { server: 'context7' }),
+    } }] });
+    return 'tool_calls';
+  });
   let lastWorkTool, workModelCalls = 0, noteFinished = false;
   const notePrompt = 'Create and reopen the project note';
   const noteText = 'The parser investigation is recorded.';
@@ -140,19 +161,25 @@ try {
       { name: 'notion_append', arguments: { connectionId: notion, markdown: 'Task: https://app.todoist.com/app/task/parser-task' }, result: work.pageId },
       { name: 'github_deliver', arguments: { input: { number: 42 }, delivery: { connection: key('103', '176') } } },
     ];
-    let next = 0;
     provider.respond(work.caption, ({ input, event }) => {
+      if (!input.tools?.some(tool => tool.function?.name === 'tool_invoke')) {
+        event({ content: 'Fixture project workflow' }); return;
+      }
       workModelCalls++;
       assert.doesNotMatch(JSON.stringify(input.messages), /fixture-(?:github|notion|todoist)-key|feishu-fixture-token/);
-      const previous = steps[next - 1], latest = input.messages.at(-1);
-      if (previous && latest?.role === 'tool') {
+      const latest = input.messages.at(-1), result = latest?.role === 'tool' ? JSON.parse(String(latest.content)) : undefined;
+      const previous = result ? steps.findIndex(step => step.name === result.content?.name) : -1;
+      if (result) {
         lastWorkTool = String(latest.content);
-        if (previous.result) assert.ok(lastWorkTool.includes(previous.result), lastWorkTool);
+        assert.notEqual(previous, -1, lastWorkTool);
+        const expected = steps[previous].result;
+        if (expected) assert.ok(lastWorkTool.includes(expected), lastWorkTool);
       }
-      const current = steps[next++];
+      const next = previous + 1;
+      const current = steps[next];
       if (!current) { event({ content: work.finalAnswer }); return; }
       const { name, arguments: args } = current;
-      event({ tool_calls: [{ index: 0, id: 'work_' + next, type: 'function', function: { name: 'tool_invoke',
+      event({ tool_calls: [{ index: 0, id: 'work_' + (next + 1), type: 'function', function: { name: 'tool_invoke',
         arguments: JSON.stringify({ name, arguments: args }) } }] });
       return 'tool_calls';
     });
@@ -204,6 +231,7 @@ try {
         INTEGRATIONS_OVERSEAS_JWKS: overseas.jwks }),
       ...(office && { NODE_EXTRA_CA_CERTS: path.join(harness, 'mail-ca.pem'), INTEGRATIONS_TEST_OFFICE_LOG: messagingLog }),
       ...(runWork && { INTEGRATIONS_TEST_WORK_LOG: workLog }),
+      ...(runMcp && { INTEGRATIONS_TEST_MCP: mcpLog, INTEGRATIONS_TEST_VARIN_SOURCE: varin }),
       VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
       VARIN_DIST_DIR: path.join(varin, 'artifacts/build/frontend'), VARIN_KERNEL_PATH: kernel },
   });
@@ -234,7 +262,7 @@ try {
 
   const projectPlugins = ['github', 'todoist', 'notion', 'feishu-docs', 'obsidian', 'google-workspace', 'microsoft-365'];
   for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...(office ? ['caldav', 'google-workspace'] : []),
-    ...(runWork ? projectPlugins : []), ...channels.map(channel => channel.slug)]) {
+    ...(runWork ? projectPlugins : []), ...(runMcp ? ['github', 'google-workspace'] : []), ...channels.map(channel => channel.slug)]) {
     const manifest = JSON.parse(await readFile(path.join(root, 'plugins', slug, 'varin.extension.json'), 'utf8'));
     const publish = path.join(root, 'artifacts', slug, manifest.version);
     const archive = `${manifest.id}-${manifest.version}-any-any.tgz`;
@@ -306,6 +334,76 @@ try {
     await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({ timeout: 15_000 });
   }
 
+  if (runMcp) {
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    const catalog = page.getByRole('button', { name: 'Official integrations', exact: true });
+    const install = (name) => page.locator('.sk-orow').filter({ has: page.getByText(name, { exact: true }) })
+      .getByRole('button', { name: 'Connect', exact: true }).click();
+    const connect = () => page.getByRole('button', { name: 'Connect', exact: true }).click();
+    const token = () => page.getByLabel('API key or access token', { exact: true });
+    const backToCatalog = () => catalog.click();
+    const authorization = async () => {
+      const link = page.getByRole('link', { name: 'Open sign-in page' });
+      await expect(link).toBeVisible({ timeout: 15_000 });
+      const browserUrl = new URL(await link.getAttribute('href'));
+      const result = new URL(browserUrl.searchParams.get('redirect_uri'));
+      result.searchParams.set('state', browserUrl.searchParams.get('state'));
+      result.searchParams.set('code', 'catalog-fixture-code');
+      await page.getByLabel('Paste callback URL or code', { exact: true }).fill(result.href);
+      await page.getByRole('button', { name: 'Submit', exact: true }).click();
+      await expect(page.getByText('lookup', { exact: true })).toBeVisible({ timeout: 18_000 });
+      return browserUrl;
+    };
+    await page.getByRole('tablist', { name: 'Main navigation' }).getByRole('button', { name: 'Back', exact: true }).click();
+    await editor.fill('Open a conversation for official integrations');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(page.getByText('Browser regression', { exact: true })).toBeVisible({ timeout: 25_000 });
+    await page.keyboard.press('ControlOrMeta+Comma');
+
+    await nav.getByRole('button', { name: 'GitHub', exact: true }).click();
+    await page.getByRole('button', { name: 'Open official MCP integration', exact: true }).click();
+    await expect(token()).toBeVisible();
+    await backToCatalog();
+    await install('Context7');
+    await token().fill('catalog-context-key');
+    await connect();
+    await expect(page.getByText('lookup', { exact: true })).toBeVisible({ timeout: 15_000 });
+    const doc = await readFile(path.join(data, 'mcp.json'), 'utf8');
+    assert.doesNotMatch(doc, /catalog-context-key/);
+    await page.getByRole('button', { name: 'Use in this conversation', exact: true }).click();
+    await expect(editor).toBeVisible({ timeout: 20_000 });
+    await editor.fill(catalogLookup);
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Allow once', exact: true }).click({ timeout: 18_000 });
+    await expect(page.getByText(catalogReply, { exact: true })).toBeVisible({ timeout: 22_000 });
+    assert.ok((await readLog(mcpLog)).some(event => event.action === 'lookup' && event.value === 'mcp.context7.com'));
+    await page.keyboard.press('ControlOrMeta+Comma');
+    await nav.getByRole('button', { name: 'MCP', exact: true }).click();
+    await backToCatalog();
+    await install('Notion');
+    await page.getByRole('button', { name: 'Connect and sign in', exact: true }).click();
+    assert.equal((await authorization()).searchParams.get('client_id'), 'catalog-dynamic-fixture');
+
+    await nav.getByRole('button', { name: 'Google Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'Open official MCP integrations', exact: true }).click();
+    await expect(page.getByText('Google Tasks', { exact: true })).toBeVisible();
+    await expect(page.getByText('Context7', { exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await backToCatalog();
+    await install('Google Tasks');
+    const client = page.getByLabel('OAuth Client ID', { exact: true });
+    await expect(client).toBeVisible();
+    assert.ok(await client.evaluate(input => input.getBoundingClientRect().right <= innerWidth));
+    await client.fill('catalog-google-fixture');
+    await page.getByLabel('OAuth Client Secret', { exact: true }).fill('catalog-google-secret');
+    await page.getByRole('button', { name: 'Connect and sign in', exact: true }).click();
+    assert.match((await authorization()).searchParams.get('scope'), /googleapis\.com\/auth\/tasks\.readonly/);
+    assert.doesNotMatch(await readFile(path.join(data, 'mcp.json'), 'utf8'), /catalog-google-secret/);
+    assert.deepEqual((await readLog(mcpLog)).filter(event => event.action === 'oauth').map(event => event.value),
+      ['catalog-dynamic-fixture', 'catalog-google-fixture']);
+    console.log('Verified official MCP installation, API keys, OAuth discovery, Google client credentials, project conversation refresh, plugin links and narrow Settings layout.');
+  }
+
   if (runWork) {
     const nav = page.getByRole('navigation', { name: 'Settings sections' });
     async function connect(title, connection, values, mobile = false) {
@@ -321,11 +419,6 @@ try {
       }).toPass({ timeout: 18_000 });
     }
     await connect('GitHub', 'Fixture repository', { 'Repository (owner/repo)': 'fixture-team/fixture-project', 'Personal access token': 'fixture-github-key' });
-    const presetButton = page.getByRole('button', { name: 'Copy GitHub MCP configuration', exact: true });
-    await presetButton.click();
-    const preset = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-    assert.equal(preset.mcpServers['github-project'].headers['X-MCP-Readonly'], 'true');
-    assert.doesNotMatch(JSON.stringify(preset), /fixture-github-key/);
     await connect('Todoist', 'Fixture tasks', { 'Project ID': 'project-fixture', 'Personal API token': 'fixture-todoist-key' });
     await connect('Notion', 'Fixture notes', { 'Root page link or ID': work.pageId, 'Notion integration token': 'fixture-notion-key' });
     await connect('Feishu & Lark Docs', 'Fixture design folder', {
@@ -387,7 +480,7 @@ try {
       assert.match(note.insert_content.content, /todoist.com\/app\/task\/parser-task/);
       assert.equal(comment.body.split('\n\n')[0], work.finalAnswer);
     } catch (error) {
-      const thread = await nativePost('/api/threads/messages/list', { ...entry, request: { kind: 'recent', limit: 10 } }).catch(() => null);
+      const thread = await nativePost('/api/threads/snapshot', entry).catch(() => null);
       console.error(JSON.stringify({ workModelCalls, lastWorkTool, log: await readLog(workLog), thread,
         occurrence: await occurrence(arrange, watch) }).slice(0, 13_000));
       throw error;
@@ -701,10 +794,6 @@ try {
     await expect(page.getByLabel('Sample team chat ID')).toHaveValue('oc_fixture');
 
     await configuration(page, 'astrmira.google-workspace');
-    await page.getByLabel('OAuth Client ID', { exact: true }).fill('fixture.apps.googleusercontent.com');
-    await page.getByRole('button', { name: 'Copy MCP configuration' }).click();
-    const clipboard = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-    assert.equal(clipboard.mcpServers['google-gmail'].url, 'https://gmailmcp.googleapis.com/mcp/v1');
     await page.getByLabel('Watch connection name').fill('Fixture Gmail');
     await page.getByLabel('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
     await page.getByLabel('Gmail label for original attachments (optional)').fill('Varin originals');
@@ -768,7 +857,7 @@ try {
 
 if (all) {
   // Isolate these runs from the long-lived messaging watches and their provider fixtures.
-  for (const name of ['legacy', 'office', 'work']) {
+  for (const name of ['legacy', 'office', 'work', 'mcp']) {
     const suite = spawn(process.execPath, [import.meta.filename, name], { stdio: 'inherit', windowsHide: true });
     const [code] = await once(suite, 'exit');
     assert.equal(code, 0, 'The ' + name + ' browser suite failed.');

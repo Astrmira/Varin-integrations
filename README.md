@@ -31,6 +31,8 @@ Install an archive in Settings → Plugins, review the requested capabilities, e
 
 To run a project workflow, connect its repository, task project and material folders or pages. Add the local checkout or vault through Varin’s Projects settings. A Bot watch can use Varin’s existing tool permissions for the reads and writebacks it needs to run unattended.
 
+The [official MCP catalog](mcp/catalog.json) is maintained here. After editing it, run `node scripts/sync-mcp-catalog.mjs` to refresh the adjacent Varin checkout's bundled snapshot. Use `--check` to compare the two files. No account credentials belong in the catalog.
+
 ## Build from source
 
 Use Node.js 22.19 or later. The public SDK is built from [Varin commit `0bb7b34de`](https://github.com/Astrmira/Varin/tree/0bb7b34de97faa38a2e55782f0fc0d2f17070b45) while the author packages are unpublished on npm. With Varin checked out beside this repository:
@@ -54,7 +56,7 @@ The compatibility range targets the 0.9.58 Host with the deferred-effect and dur
 
 ## Provider acceptance
 
-`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into isolated local Hosts. Select `messaging` for Telegram and WeChat, `enterprise` for WeCom, DingTalk and QQ Bot, `overseas` for the seven overseas messaging integrations, `legacy` for Feishu and Gmail, `office` for TLS IMAP/SMTP, Outlook and calendar watches, or `work` for task, project material and GitHub workflows. Set `VARIN_SOURCE` to select another Varin source and build directory.
+`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into isolated local Hosts. Select `messaging` for Telegram and WeChat, `enterprise` for WeCom, DingTalk and QQ Bot, `overseas` for the seven overseas messaging integrations, `legacy` for Feishu and Gmail, `office` for TLS IMAP/SMTP, Outlook and calendar watches, `work` for task, project material and GitHub workflows, or `mcp` for the official catalog and its plugin shortcuts. Set `VARIN_SOURCE` to select another Varin source and build directory.
 
 Test through an installed archive on desktop and mobile. In a Feishu tenant, connect the bot, bind one sender and conversation, send a real file, continue the same task, and return the result to the same conversation. In Google, sign in separately to the selected Workspace endpoints and the optional Gmail watch. Read a mail thread, create a draft, handle an original-operation approval, and observe one new inbox event. Interrupt the connection and repeat a delivery event to exercise recovery and deduplication. A provider response that lacks a delivery receipt remains uncertain.
 

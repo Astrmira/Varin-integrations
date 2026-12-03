@@ -3,7 +3,7 @@
 ## Workspace tools
 
 1. Enable the relevant APIs in your Google Cloud project. Use [Google Personal mode](https://developers.google.com/workspace/guides/configure-mcp-servers#quick_setup_for_personal_use) for your own account. Mark the Desktop OAuth client for use by an AI-powered agent and enable the chosen product endpoints.
-2. In **Connections → Google Workspace**, choose Gmail, Calendar, People or Tasks and enable writes on the products you want to change. Copy the generated configuration into Varin’s MCP configuration, merging the chosen entries with your existing servers. You can add an account suffix to distinguish work and personal connections. Sign in separately to each configured endpoint in Varin’s MCP page.
+2. In **Connections → Google Workspace**, choose **Open official MCP integrations**. Choose a Google product, enter the Desktop OAuth client ID and secret when supplied, and sign in. Enable edits on the products you want to change. Use distinct connection names for work and personal accounts. Older Hosts offer the generated configuration for manual setup.
 3. For tools that ask for a confirmation, respond in the original Varin conversation. Calls stay under the existing MCP owner. The preset uses the primary `/mcp/v1` endpoints and the product’s OAuth scopes. See [Google’s form approval guide](https://developers.google.com/workspace/guides/mcp-elicitation).
 
 ## Optional Gmail watch

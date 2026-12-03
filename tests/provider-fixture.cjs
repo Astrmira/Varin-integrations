@@ -1,14 +1,25 @@
 // Injected only into the isolated test Application Host and its plugin brokers.
 const { appendFile } = require('node:fs/promises');
+const { createRequire } = require('node:module');
+const { join } = require('node:path');
 const messagingProvider = require('./messaging-provider-fixture.cjs');
 const enterpriseProvider = require('./enterprise-network-fixture.cjs');
 const overseasProvider = require('./overseas-network-fixture.cjs');
 const officeProvider = require('./office-provider-fixture.cjs');
 const workProvider = require('./work-provider-fixture.cjs').provider;
+const mcpProvider = require('./mcp-provider-fixture.cjs');
 const realFetch = globalThis.fetch;
+if (process.env.INTEGRATIONS_TEST_MCP) {
+  // The MCP owner uses Undici directly through the transport policy.
+  const undici = createRequire(join(process.env.INTEGRATIONS_TEST_VARIN_SOURCE, 'packages/web/package.json'))('undici');
+  const fetch = undici.fetch;
+  undici.fetch = async (input, init = {}) => await mcpProvider(new URL(input.url ?? input), init) ?? fetch(input, init);
+}
 let mailAt;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  const mcp = await mcpProvider(url, init);
+  if (mcp) return mcp;
   const work = await workProvider(url, init);
   if (work) return work;
   const messaging = await messagingProvider(url, init);

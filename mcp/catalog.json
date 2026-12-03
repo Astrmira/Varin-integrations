@@ -1,0 +1,242 @@
+[
+  {
+    "id": "github",
+    "name": "GitHub",
+    "description": {
+      "en": "Find code and read repository issues and pull requests.",
+      "zh": "搜索代码，阅读仓库的 Issue 和 PR。"
+    },
+    "docs": "https://github.com/github/github-mcp-server/blob/main/docs/server-configuration.md",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": {
+      "X-MCP-Toolsets": "repos,issues,pull_requests",
+      "X-MCP-Readonly": "true"
+    },
+    "auth": {
+      "kind": "key",
+      "header": "Authorization",
+      "prefix": "Bearer "
+    }
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "description": {
+      "en": "Search your Notion workspace and work with pages and databases.",
+      "zh": "搜索工作区，读取和编辑页面及数据库。"
+    },
+    "docs": "https://developers.notion.com/guides/mcp/overview",
+    "url": "https://mcp.notion.com/mcp",
+    "auth": {
+      "kind": "oauth"
+    }
+  },
+  {
+    "id": "linear",
+    "name": "Linear",
+    "description": {
+      "en": "Find and update issues, projects, and comments.",
+      "zh": "查找和更新任务、项目及评论。"
+    },
+    "docs": "https://linear.app/docs/mcp",
+    "url": "https://mcp.linear.app/mcp",
+    "auth": {
+      "kind": "oauth"
+    }
+  },
+  {
+    "id": "context7",
+    "name": "Context7",
+    "description": {
+      "en": "Find documentation and examples for a specific library version.",
+      "zh": "查找指定版本的依赖文档和代码示例。"
+    },
+    "docs": "https://github.com/upstash/context7/blob/master/docs/resources/all-clients.mdx",
+    "url": "https://mcp.context7.com/mcp",
+    "auth": {
+      "kind": "key",
+      "header": "Authorization",
+      "prefix": "Bearer "
+    }
+  },
+  {
+    "id": "exa",
+    "name": "Exa",
+    "description": {
+      "en": "Search the web and retrieve relevant source pages.",
+      "zh": "搜索网页并读取相关来源。"
+    },
+    "docs": "https://exa.ai/mcp",
+    "url": "https://mcp.exa.ai/mcp",
+    "auth": {
+      "kind": "key",
+      "header": "x-api-key"
+    }
+  },
+  {
+    "id": "google-gmail",
+    "group": "google-workspace",
+    "name": "Gmail",
+    "description": {
+      "en": "Search and read mail, with optional draft editing.",
+      "zh": "搜索和读取邮件，可以另外开启草稿操作。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/gmail.compose"
+      ]
+    }
+  },
+  {
+    "id": "google-calendar",
+    "group": "google-workspace",
+    "name": "Google Calendar",
+    "description": {
+      "en": "Read events and availability, with optional event editing.",
+      "zh": "查看日程和空闲时间，可以另外开启日程编辑。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://calendarmcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+        "https://www.googleapis.com/auth/calendar.events.freebusy",
+        "https://www.googleapis.com/auth/calendar.events.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ]
+    }
+  },
+  {
+    "id": "google-people",
+    "group": "google-workspace",
+    "name": "Google People",
+    "description": {
+      "en": "Look up contacts.",
+      "zh": "查找联系人。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://people.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/contacts.readonly",
+        "https://www.googleapis.com/auth/userinfo.profile"
+      ]
+    }
+  },
+  {
+    "id": "google-tasks",
+    "group": "google-workspace",
+    "name": "Google Tasks",
+    "description": {
+      "en": "Read task lists, with optional task creation and editing.",
+      "zh": "读取任务列表，可以另外开启任务创建和更新。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://tasksmcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/tasks"
+      ]
+    }
+  },
+  {
+    "id": "google-drive",
+    "group": "google-workspace",
+    "name": "Google Drive",
+    "description": {
+      "en": "Search files and optionally manage the files the app can edit.",
+      "zh": "搜索文件，可以另外开启应用获准的文件操作。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://drivemcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/drive.file"
+      ]
+    }
+  },
+  {
+    "id": "google-docs",
+    "group": "google-workspace",
+    "name": "Google Docs",
+    "description": {
+      "en": "Read documents, with optional content editing.",
+      "zh": "读取文档，可以另外开启内容编辑。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://docsmcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/documents.readonly",
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/documents",
+        "https://www.googleapis.com/auth/drive.file"
+      ]
+    }
+  },
+  {
+    "id": "google-sheets",
+    "group": "google-workspace",
+    "name": "Google Sheets",
+    "description": {
+      "en": "Read spreadsheets, with optional data editing.",
+      "zh": "读取表格，可以另外开启数据更新。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/spreadsheets.readonly",
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive.file"
+      ]
+    }
+  },
+  {
+    "id": "google-slides",
+    "group": "google-workspace",
+    "name": "Google Slides",
+    "description": {
+      "en": "Read presentations, with optional slide editing.",
+      "zh": "读取演示文稿，可以另外开启幻灯片编辑。"
+    },
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "url": "https://slidesmcp.googleapis.com/mcp/v1",
+    "auth": {
+      "kind": "client-oauth",
+      "read": [
+        "https://www.googleapis.com/auth/presentations.readonly",
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "write": [
+        "https://www.googleapis.com/auth/presentations",
+        "https://www.googleapis.com/auth/drive.file"
+      ]
+    }
+  }
+]

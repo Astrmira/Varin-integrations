@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "astrmira.github",
   "displayName": "GitHub",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "varin": ">=0.9.58 <0.10.0"
   },
