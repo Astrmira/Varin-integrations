@@ -1,0 +1,28 @@
+{
+  "name": "@astrmira/varin-microsoft-365",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Outlook mail and Calendar using Microsoft Graph.",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.microsoft-365.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

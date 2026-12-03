@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { enterpriseBytes, startEnterpriseGateway } from './enterprise-gateway.mjs';
 import { fileName as overseasFile, original as overseasBytes, startOverseasGateway } from './overseas-gateway.mjs';
+import { mailServers, original as imapOriginal, subject as imapSubject } from './mail-servers.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const varin = path.resolve(process.env.VARIN_SOURCE ?? path.join(root, '..', 'Varin'));
@@ -23,23 +24,28 @@ const messagingLog = path.join(harness, 'messaging.jsonl');
 const suite = process.argv[2];
 const all = suite === undefined;
 const runLegacy = suite === 'legacy';
+const runOffice = suite === 'office';
 const runPersonal = all || suite === 'messaging';
 const runEnterprise = all || suite === 'enterprise';
 const runOverseas = all || suite === 'overseas';
-assert.ok(runLegacy || runPersonal || runEnterprise || runOverseas, 'Use legacy, messaging, enterprise, or overseas to select a browser suite.');
+assert.ok(runLegacy || runOffice || runPersonal || runEnterprise || runOverseas, 'Use legacy, messaging, enterprise, overseas, or office to select a browser suite.');
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
 const release = path.join(varin, 'artifacts', 'build', `kernel-${process.platform}-${process.arch}`, kernelName);
 const kernel = process.env.VARIN_KERNEL_PATH ?? await access(debug).then(() => debug, () => release);
 const log = [];
-let provider, enterprise, overseas, host, browser, page;
+let provider, enterprise, overseas, office, host, browser, page;
 
 try {
   await Promise.all([mkdir(data), mkdir(workspace)]);
   provider = await startProvider();
   if (runEnterprise) enterprise = await startEnterpriseGateway(WebSocketServer, messagingLog);
   if (runOverseas) overseas = await startOverseasGateway(messagingLog);
+  if (runOffice) {
+    office = await mailServers();
+    await writeFile(path.join(harness, 'mail-ca.pem'), office.certificate);
+  }
   const prompt = 'Set up integration fixture delivery';
   const later = 'A new integration fixture task';
   provider.respond(prompt, ({ input, event }) => {
@@ -63,12 +69,19 @@ try {
     { slug: 'qqbot', name: 'QQ Bot', app: 'App ID', key: 'App Secret', caption: 'Fixture QQ original',
       filter: { senderId: 'qq-owner', chatId: 'qq-group' } },
   ];
-  const channels = [...(runPersonal ? personalChannels : []), ...(runEnterprise ? enterpriseChannels : []), ...(overseas?.channels ?? [])];
+  const officeChannels = [
+    { slug: 'mail', caption: imapSubject, filter: { folder: 'INBOX', senderId: 'sender@example.test' } },
+    { slug: 'microsoft-365', toolPrefix: 'outlook', caption: 'Fixture Outlook original', filter: { folder: 'inbox', senderId: 'sender@example.test' } },
+  ];
+  const deliveryTool = channel => (channel.toolPrefix ?? channel.slug) + '_deliver';
+  const channels = [...(runPersonal ? personalChannels : []), ...(runEnterprise ? enterpriseChannels : []), ...(overseas?.channels ?? []),
+    ...(runOffice ? officeChannels : [])];
   for (const channel of channels) provider.respond(channel.caption, ({ input, event }) => {
     channel.modelCalls = (channel.modelCalls ?? 0) + 1;
     const transcript = JSON.stringify(input.messages);
     assert.doesNotMatch(transcript, /wechat-secret-context|stranger-secret|wechat-fixture-token|74001:fixture-token|fixture-enterprise-secret|ding-media-token|fixture-qqbot-token|dingtalk-ticket/);
     assert.doesNotMatch(transcript, /xoxb-fixture|xapp-fixture|fixture-(?:discord-token|matrix-token|blue-password|teams-secret|connector-token|meta-app-secret|whatsapp-token)/);
+    assert.doesNotMatch(transcript, /fixture-(?:app-password|outlook-token|calendar-password)/);
     if (input.messages.at(-1)?.role === 'tool' && channel.deliveryRequested) {
       channel.toolResult = input.messages.at(-1).content;
       event({ content: `Here is your ${channel.slug} result.` });
@@ -102,7 +115,7 @@ try {
     if (channel.slug === 'wechat') assert.ok(target.replyTicket, 'Varin did not send the original WeChat reply target to the Bot.');
     channel.deliveryRequested = true;
     event({ tool_calls: [{ index: 0, id: `call_${channel.slug}`, type: 'function', function: { name: 'tool_invoke',
-      arguments: JSON.stringify({ name: `${channel.slug}_deliver`,
+      arguments: JSON.stringify({ name: deliveryTool(channel),
         arguments: { input: { target }, delivery: { connection: channel.connectionId, ...(file && { artifacts: [file] }) } },
       }) } }] });
     return 'tool_calls';
@@ -111,7 +124,7 @@ try {
     'models.json': { channels: [{ id: 'fixture', name: 'Local fixture', enabled: true, type: 'openai-compatible', baseUrl: `${provider.url}/v1`,
       authentication: { kind: 'none' }, parameters: {}, models: [{ id: 'fixture-chat', name: 'Fixture Chat', enabled: true, operations: ['chat'] }] }] },
     'agent-settings.json': { defaultProvider: 'fixture', defaultModel: 'fixture-chat', harness: {
-      permissions: { mode: 'normal', rules: channels.map(channel => ({ tool: `${channel.slug}_deliver`, decision: 'allow' })) },
+      permissions: { mode: 'normal', rules: channels.map(channel => ({ tool: deliveryTool(channel), decision: 'allow' })) },
     } },
     'settings.json': { autoUpdateChecksEnabled: false, shortcutOverrides: { open_settings: 'mod+comma' },
       projects: [{ id: 'fixture-workspace', label: 'Fixture workspace', path: workspace }] },
@@ -126,6 +139,7 @@ try {
       ...(enterprise && { INTEGRATIONS_TEST_GATEWAY: enterprise.url }),
       ...(overseas && { INTEGRATIONS_OVERSEAS_GATEWAY: overseas.gateway, INTEGRATIONS_OVERSEAS_SIGNAL: overseas.signal,
         INTEGRATIONS_OVERSEAS_JWKS: overseas.jwks }),
+      ...(office && { NODE_EXTRA_CA_CERTS: path.join(harness, 'mail-ca.pem'), INTEGRATIONS_TEST_OFFICE_LOG: messagingLog }),
       VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
       VARIN_DIST_DIR: path.join(varin, 'artifacts/build/frontend'), VARIN_KERNEL_PATH: kernel },
   });
@@ -154,7 +168,7 @@ try {
     return body;
   }
 
-  for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...channels.map(channel => channel.slug)]) {
+  for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...(office ? ['caldav', 'google-workspace'] : []), ...channels.map(channel => channel.slug)]) {
     const manifest = JSON.parse(await readFile(path.join(root, 'plugins', slug, 'varin.extension.json'), 'utf8'));
     const publish = path.join(root, 'artifacts', slug, manifest.version);
     const archive = `${manifest.id}-${manifest.version}-any-any.tgz`;
@@ -420,6 +434,104 @@ try {
     for (const failure of failures) console.error(failure.reason);
     assert.equal(failures.length, 0);
   }
+  if (office) {
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    const field = name => page.getByLabel(name, { exact: true });
+    async function configureOffice(title, connection, values) {
+      await nav.getByRole('button', { name: title, exact: true }).click();
+      const visible = page.getByText(connection, { exact: true });
+      await expect(async () => {
+        if (await visible.isVisible()) return;
+        for (const [key, value] of Object.entries({ 'Connection name': connection, ...values })) {
+          if (key === 'SMTP encryption') await page.getByRole('combobox', { name: key, exact: true }).selectOption(value, { timeout: 2500 });
+          else await field(key).fill(value, { timeout: 2500 });
+        }
+        await page.getByRole('button', { name: 'Connect', exact: true }).click({ timeout: 2500 });
+        await expect(visible).toBeVisible({ timeout: 3500 });
+      }).toPass({ timeout: 18_000 });
+    }
+    const { imap, smtp, from } = office.config;
+    await configureOffice('Email (IMAP/SMTP)', 'Fixture mailbox', {
+      'Email address': from, 'IMAP hostname': imap.host, 'IMAP port (optional)': String(imap.port),
+      'Password or app password': imap.password, 'SMTP hostname': smtp.host, 'SMTP port (optional)': String(smtp.port), 'SMTP encryption': 'tls',
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(field('IMAP hostname')).toBeVisible();
+    assert.ok(await field('IMAP hostname').evaluate(input => input.getBoundingClientRect().right <= innerWidth));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await configureOffice('Calendar (CalDAV)', 'Fixture CalDAV account', { 'CalDAV server URL': 'https://caldav.fixture.invalid/',
+      Username: 'calendar-owner', 'Password or app password': 'fixture-calendar-password', 'Calendar for Bot watches (optional)': 'Work' });
+
+    async function finishAuthorization(name, code) {
+      const link = page.getByRole('link', { name }), authorize = page.getByRole('button', { name: 'Authorize', exact: true });
+      await expect(async () => {
+        if (await link.isVisible()) return;
+        if (await authorize.isEnabled({ timeout: 1600 })) await authorize.click({ timeout: 1600 });
+        await expect(link, (await page.locator('.vi-status:visible').allTextContents()).join(' ')).toBeVisible({ timeout: 3000 });
+      }).toPass({ timeout: 18_000 });
+      const href = await link.getAttribute('href', { timeout: 15_000 });
+      const authorization = new URL(href), callback = new URL(authorization.searchParams.get('redirect_uri'));
+      assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
+      callback.searchParams.set('state', authorization.searchParams.get('state'));
+      callback.searchParams.set('code', code);
+      await field('Callback address').fill(callback.href);
+      await page.getByRole('button', { name: 'Finish authorization', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({ timeout: 15_000 });
+    }
+    await nav.getByRole('button', { name: 'Microsoft 365', exact: true }).click();
+    await field('Connection name').fill('Fixture Outlook');
+    await field('Application ID').fill('077c29ed-3026-4ee0-a8a5-312e9f78bc2d');
+    await field('Watch start date').fill('2027-12-01');
+    await field('Watch end date').fill('2028-01-01');
+    await page.getByRole('button', { name: 'Add connection', exact: true }).click();
+    await finishAuthorization('Open Microsoft sign-in', 'ms-fixture-code');
+
+    await nav.getByRole('button', { name: 'Google Workspace', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Watch source', exact: true }).selectOption('calendar');
+    await field('Watch connection name').fill('Fixture Google Calendar');
+    await field('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
+    await page.getByRole('button', { name: 'Connect a calendar', exact: true }).click();
+    await finishAuthorization('Open Google sign-in', 'fixture-code');
+
+    await Promise.all(officeChannels.map(async channel => {
+      const { entry, connection, arrange, put } = await createWatch('astrmira.' + channel.slug, 'messages', {
+        name: 'Watch ' + channel.slug, filter: channel.filter, repeat: 'each',
+        instruction: channel.caption + '. Return the result and original file to the originating email.',
+      });
+      Object.assign(channel, entry, { connectionId: connection.connectionId });
+      const watch = await put();
+      if (channel.slug === 'mail') {
+        await expect.poll(() => office.idle, { timeout: 18_000 }).toBe(true);
+        office.push('browser-original');
+      }
+      await expect.poll(async () => JSON.stringify(await occurrence(arrange, watch)), { timeout: 25_000 }).toContain(overseasFile(channel.slug));
+      if (channel.slug === 'mail') {
+        await expect.poll(() => office.observed.smtp.length, { timeout: 40_000 }).toBe(1);
+        const [sent] = office.observed.smtp;
+        assert.deepEqual(sent.recipient, ['replies@example.test']);
+        assert.equal(sent.mail.inReplyTo, '<browser-original@example.test>');
+        assert.equal(sent.mail.text.trim(), 'Here is your mail result.');
+        assert.equal(sent.mail.attachments[0].filename, 'fixture-mail.csv');
+        assert.equal(sent.mail.attachments[0].content.toString(), imapOriginal);
+      } else {
+        await expect.poll(() => readLog(messagingLog), { timeout: 40_000 }).toEqual(expect.arrayContaining([
+          expect.objectContaining({ provider: 'outlook', action: 'reply-draft', comment: 'Here is your microsoft-365 result.' }),
+          expect.objectContaining({ provider: 'outlook', action: 'attach', name: 'fixture-microsoft-365.csv', contents: 'source,total\noutlook,42\n' }),
+          expect.objectContaining({ provider: 'outlook', action: 'submit' }),
+        ]));
+      }
+    }));
+    for (const [plugin, source, caption] of [
+      ['caldav', 'calendar-events', 'Fixture CalDAV calendar change'],
+      ['microsoft-365', 'calendar-events', 'Fixture Outlook calendar change'],
+      ['google-workspace', 'google-calendar', 'Fixture Google calendar change'],
+    ]) {
+      const { arrange, put } = await createWatch('astrmira.' + plugin, source, { name: caption, filter: { change: 'upsert' }, instruction: 'Summarize this calendar change.' });
+      const watch = await put();
+      await expect.poll(async () => JSON.stringify(await occurrence(arrange, watch)), { timeout: 30_000 }).toContain(caption);
+    }
+    console.log('Verified IMAP/SMTP over TLS, Outlook reply with original bytes, and CalDAV, Outlook and Google Calendar updates in installed Varin plugins.');
+  }
   if (runLegacy) {
     await configuration(page, 'astrmira.feishu');
     await page.getByLabel('Connection name', { exact: true }).fill('Fixture Feishu');
@@ -491,13 +603,16 @@ try {
   }
   await enterprise?.close();
   await overseas?.close();
+  await office?.close();
   await provider?.close();
   await rm(harness, { recursive: true, force: true, maxRetries: 3 });
 }
 
 if (all) {
-  // Give the Feishu deferred rule and Gmail watch their own Host without the live chat receivers.
-  const legacy = spawn(process.execPath, [import.meta.filename, 'legacy'], { stdio: 'inherit', windowsHide: true });
-  const [code] = await once(legacy, 'exit');
-  assert.equal(code, 0, 'The Feishu and Gmail browser suite failed.');
+  // Isolate these runs from the long-lived messaging watches and their provider fixtures.
+  for (const name of ['legacy', 'office']) {
+    const suite = spawn(process.execPath, [import.meta.filename, name], { stdio: 'inherit', windowsHide: true });
+    const [code] = await once(suite, 'exit');
+    assert.equal(code, 0, 'The ' + name + ' browser suite failed.');
+  }
 }

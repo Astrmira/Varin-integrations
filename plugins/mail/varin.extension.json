@@ -1,0 +1,679 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.mail",
+  "displayName": "Email (IMAP/SMTP)",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Connect existing email accounts, watch a folder and send results back through SMTP.",
+    "repository": "https://github.com/Astrmira/Varin-integrations"
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.mail.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events",
+      "runtime.tools",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.mail.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1}
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {"type":"string","minLength":1},
+                  "connectionId": {"type":"string","minLength":1},
+                  "accountId": {"type":"string","minLength":1},
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "messages": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "folder": {"type":"string","minLength":1},
+                  "senderId": {"type":"string","minLength":1}
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "Incoming email",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "stream"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "folder": {"type":"string","minLength":1},
+                    "senderId": {"type":"string","minLength":1}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.mail.accounts",
+        "version": 1,
+        "tool": {
+          "name": "mail_accounts",
+          "description": "List connected mail accounts.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.send",
+        "version": 1,
+        "tool": {
+          "name": "mail_send",
+          "description": "Send an email now. Use the original replyTarget for a reply. A server acceptance is not recipient delivery.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "object",
+                        "properties": {
+                          "folder": {"type":"string","minLength":1},
+                          "uidValidity": {"type":"string","minLength":1},
+                          "uid": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          }
+                        },
+                        "required": [
+                          "folder",
+                          "uidValidity",
+                          "uid"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {"type":"string","minLength":1},
+                        "minItems": 1
+                      },
+                      "subject": {"type":"string","minLength":1}
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "text": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.delivery",
+        "version": 1,
+        "tool": {
+          "name": "mail_deliver",
+          "description": "Send one email with the final answer and selected originals when the task succeeds. Use replyTarget to reply to the original message.",
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": true,
+            "credentials": "required",
+            "artifacts": "selected"
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "object",
+                        "properties": {
+                          "folder": {"type":"string","minLength":1},
+                          "uidValidity": {"type":"string","minLength":1},
+                          "uid": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          }
+                        },
+                        "required": [
+                          "folder",
+                          "uidValidity",
+                          "uid"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {"type":"string","minLength":1},
+                        "minItems": 1
+                      },
+                      "subject": {"type":"string","minLength":1}
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "mail_deliver_artifacts",
+          "description": "Send one email with only the selected originals and an optional note.",
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": false,
+            "credentials": "required",
+            "artifacts": "selected"
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "object",
+                        "properties": {
+                          "folder": {"type":"string","minLength":1},
+                          "uidValidity": {"type":"string","minLength":1},
+                          "uid": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          }
+                        },
+                        "required": [
+                          "folder",
+                          "uidValidity",
+                          "uid"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {"type":"string","minLength":1},
+                        "minItems": 1
+                      },
+                      "subject": {"type":"string","minLength":1}
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "note": {"type":"string","minLength":1}
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.folders",
+        "version": 1,
+        "tool": {
+          "name": "mail_folders",
+          "description": "List IMAP folders and their special-use roles, including Sent and Drafts.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.search",
+        "version": 1,
+        "tool": {
+          "name": "mail_search",
+          "description": "Search one IMAP folder and return message references. Dates use YYYY-MM-DD. To verify an uncertain send, use the Sent folder and exact Message-ID.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "folder": {"type":"string","minLength":1},
+              "from": {"type":"string","minLength":1},
+              "subject": {"type":"string","minLength":1},
+              "text": {"type":"string","minLength":1},
+              "seen": {
+                "type": "boolean"
+              },
+              "since": {"type":"string","minLength":1},
+              "before": {"type":"string","minLength":1},
+              "beforeUid": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "messageId": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.read",
+        "version": 1,
+        "tool": {
+          "name": "mail_read",
+          "description": "Read one email and list its attachment indices without marking it read.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "folder": {"type":"string","minLength":1},
+                  "uidValidity": {"type":"string","minLength":1},
+                  "uid": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "folder",
+                  "uidValidity",
+                  "uid"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.attachment",
+        "version": 1,
+        "tool": {
+          "name": "mail_attachment",
+          "description": "Read the original bytes for one attachment listed by mail_read.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "folder": {"type":"string","minLength":1},
+                  "uidValidity": {"type":"string","minLength":1},
+                  "uid": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "folder",
+                  "uidValidity",
+                  "uid"
+                ],
+                "additionalProperties": false
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref",
+              "index"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.flags",
+        "version": 1,
+        "tool": {
+          "name": "mail_flags",
+          "description": "Change the read or starred flag of a specific message.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "folder": {"type":"string","minLength":1},
+                  "uidValidity": {"type":"string","minLength":1},
+                  "uid": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "folder",
+                  "uidValidity",
+                  "uid"
+                ],
+                "additionalProperties": false
+              },
+              "seen": {
+                "type": "boolean"
+              },
+              "flagged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.mail.draft",
+        "version": 1,
+        "tool": {
+          "name": "mail_draft",
+          "description": "Save an unsent draft in the Drafts folder or in the specified folder.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {"type":"string","minLength":1},
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "object",
+                        "properties": {
+                          "folder": {"type":"string","minLength":1},
+                          "uidValidity": {"type":"string","minLength":1},
+                          "uid": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          }
+                        },
+                        "required": [
+                          "folder",
+                          "uidValidity",
+                          "uid"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {"type":"string","minLength":1},
+                        "minItems": 1
+                      },
+                      "subject": {"type":"string","minLength":1}
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "text": {"type":"string","minLength":1},
+              "folder": {"type":"string","minLength":1}
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.mail.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.mail.settings-page",
+      "entrypoint": "astrmira.mail.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Email (IMAP/SMTP)",
+      "data": {
+        "slug": "mail",
+        "title": "Email (IMAP/SMTP)",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

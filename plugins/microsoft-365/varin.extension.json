@@ -1,0 +1,919 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.microsoft-365",
+  "displayName": "Microsoft 365",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Outlook mail and calendars through delegated Microsoft Graph access.",
+    "repository": "https://github.com/Astrmira/Varin-integrations"
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.microsoft-365.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events",
+      "runtime.tools",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.microsoft-365.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "authorize": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "authorization": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "complete": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "authenticate": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "cancel": {
+              "inputSchema": true,
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "messages": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "folder": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "senderId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "Outlook inbox",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "folder": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "senderId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "calendar-events": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "change": {
+                    "enum": [
+                      "upsert",
+                      "removed"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "calendar-events",
+                "displayName": "Outlook calendar changes",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calendar": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "change": {
+                      "enum": [
+                        "upsert",
+                        "removed"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.accounts",
+        "version": 1,
+        "tool": {
+          "name": "outlook_accounts",
+          "description": "List connected Outlook accounts.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.send",
+        "version": 1,
+        "tool": {
+          "name": "outlook_send",
+          "description": "Send an email now. Use the original replyTarget for a reply. A server acceptance is not recipient delivery.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      },
+                      "subject": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.delivery",
+        "version": 1,
+        "tool": {
+          "name": "outlook_deliver",
+          "description": "Send one email with the final answer and selected originals when the task succeeds. Use replyTarget to reply to the original message.",
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": true,
+            "credentials": "required",
+            "artifacts": "selected"
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      },
+                      "subject": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "outlook_deliver_artifacts",
+          "description": "Send one email with only the selected originals and an optional note.",
+          "operation": "effect",
+          "completion": "job",
+          "resultMode": "effect-report",
+          "lifetime": "thread",
+          "afterRun": {
+            "includeReply": false,
+            "credentials": "required",
+            "artifacts": "selected"
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      },
+                      "subject": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.folders",
+        "version": 1,
+        "tool": {
+          "name": "outlook_folders",
+          "description": "List Outlook folders in this account.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.search",
+        "version": 1,
+        "tool": {
+          "name": "outlook_search",
+          "description": "Read recently received messages or search Outlook messages by text.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "query": {
+                "type": "string",
+                "minLength": 1
+              },
+              "folder": {
+                "type": "string",
+                "minLength": 1
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.read",
+        "version": 1,
+        "tool": {
+          "name": "outlook_read",
+          "description": "Read an Outlook message by its immutable ID, including attachment metadata.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.attachment",
+        "version": 1,
+        "tool": {
+          "name": "outlook_attachment",
+          "description": "Read one original Outlook file attachment.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "attachment": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "id",
+              "attachment"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.draft",
+        "version": 1,
+        "tool": {
+          "name": "outlook_draft",
+          "description": "Save a new message or reply as a draft.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyTo": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "replyTo"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      },
+                      "subject": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "to",
+                      "subject"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.calendars",
+        "version": 1,
+        "tool": {
+          "name": "outlook_calendars",
+          "description": "List available calendars and their IDs.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.events",
+        "version": 1,
+        "tool": {
+          "name": "outlook_events",
+          "description": "Query events in a date or datetime range. Includes recurring occurrences for scheduling.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "calendar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "string",
+                "minLength": 1
+              },
+              "end": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "calendar",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.create_event",
+        "version": 1,
+        "tool": {
+          "name": "outlook_create_event",
+          "description": "Create an event. Use YYYY-MM-DD with an exclusive end date for all-day events, or RFC 3339 timestamps with offsets.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "calendar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "string",
+                "minLength": 1
+              },
+              "end": {
+                "type": "string",
+                "minLength": 1
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionId",
+              "calendar",
+              "title",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.update_event",
+        "version": 1,
+        "tool": {
+          "name": "outlook_update_event",
+          "description": "Update the specified existing event or series with the version from a fresh query.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "event": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "etag": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "calendar",
+                  "event",
+                  "etag"
+                ],
+                "additionalProperties": false
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "string",
+                "minLength": 1
+              },
+              "end": {
+                "type": "string",
+                "minLength": 1
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.microsoft-365.delete_event",
+        "version": 1,
+        "tool": {
+          "name": "outlook_delete_event",
+          "description": "Delete the specified event or series with the version from a fresh query.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "event": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "etag": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "calendar",
+                  "event",
+                  "etag"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.microsoft-365.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.microsoft-365.settings-page",
+      "entrypoint": "astrmira.microsoft-365.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Microsoft 365",
+      "data": {
+        "slug": "microsoft-365",
+        "title": "Microsoft 365",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

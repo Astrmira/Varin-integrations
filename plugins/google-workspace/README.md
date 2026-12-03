@@ -15,3 +15,9 @@ In Bot → Schedules & Watches choose **Gmail inbox**, that connection, and the 
 To bring original files into Varin, enter the name of an existing Gmail label when creating the watch connection. New inbox messages carrying that label include their original attachments. Other messages still contribute only inbox metadata. Check the mailbox in the plugin settings to verify the chosen label and authorized account.
 
 The watch polls Gmail’s [History API](https://developers.google.com/workspace/gmail/api/guides/sync). The cursor moves after Varin commits the relevant page. When Google no longer recognizes an old cursor, the watch records the new coverage start and continues from the current mailbox. Messages already removed by Gmail may have no recoverable metadata. Remove a watch’s local credential through Disconnect; the Google account’s app permissions page controls provider-side revocation.
+
+## Optional Google Calendar watch
+
+Enable Calendar API and choose **Google Calendar** as the watch source in Connections. Enter the exact calendar ID from its settings, or leave it blank for the selected account’s primary calendar. Authorize the watch separately for read-only event and calendar access, then choose **Google Calendar changes** in Schedules & Watches.
+
+The first watch establishes a live baseline and saves a sync token. Later runs process changes and cancellations before advancing that token. An expired token records a coverage break. Use the existing official Calendar MCP entry for calendar search and writes. [Calendar incremental sync](https://developers.google.com/workspace/calendar/api/guides/sync)

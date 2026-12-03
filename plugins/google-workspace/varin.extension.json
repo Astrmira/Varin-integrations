@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "astrmira.google-workspace",
   "displayName": "Google Workspace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "varin": ">=0.9.58 <0.10.0"
   },
   "metadata": {
-    "description": "Set up Google’s official Workspace MCP connections and watch incoming Gmail messages.",
+    "description": "Set up Google’s official Workspace MCP tools and watch Gmail or Google Calendar changes.",
     "repository": "https://github.com/Astrmira/Varin-integrations",
     "keywords": [
       "Gmail",
@@ -194,6 +194,51 @@
                     "label": {
                       "type": "string",
                       "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "calendar": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "change": {
+                    "enum": [
+                      "upsert",
+                      "removed"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "google-calendar",
+                "displayName": "Google Calendar changes",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calendar": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "change": {
+                      "enum": [
+                        "upsert",
+                        "removed"
+                      ]
                     }
                   },
                   "additionalProperties": false

@@ -3,6 +3,7 @@ const { appendFile } = require('node:fs/promises');
 const messagingProvider = require('./messaging-provider-fixture.cjs');
 const enterpriseProvider = require('./enterprise-network-fixture.cjs');
 const overseasProvider = require('./overseas-network-fixture.cjs');
+const officeProvider = require('./office-provider-fixture.cjs');
 const realFetch = globalThis.fetch;
 let mailAt;
 globalThis.fetch = async (input, init = {}) => {
@@ -13,6 +14,8 @@ globalThis.fetch = async (input, init = {}) => {
   if (enterprise) return enterprise;
   const overseas = await overseasProvider(url, init);
   if (overseas) return overseas;
+  const office = await officeProvider(url, init);
+  if (office) return office;
   if (url.origin === 'https://open.feishu.cn' || url.origin === 'https://open.larksuite.com') {
     if (url.pathname.endsWith('/tenant_access_token/internal')) {
       const body = JSON.parse(init.body);

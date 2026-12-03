@@ -9,8 +9,8 @@ export default defineSurfaceExtension(context => {
   const host = hostClient(context, 'astrmira.google-workspace.connection');
   context.contribute(manifest.contributions[0] as VarinExtensionStaticContribution, defineSettingsPageMount((container, mount) => {
     const { root, status } = panel(container, 'Google Workspace', text(
-      'Set up Google’s official tools, or connect Gmail to a Bot watch on this Host.',
-      '设置 Google 官方工具，或在当前 Host 为 Bot 连接 Gmail 关注。'));
+      'Set up Google’s official tools, or connect Gmail and Google Calendar to Bot watches on this Host.',
+      '设置 Google 官方工具，或在当前 Host 为 Bot 连接 Gmail 和 Google 日历关注。'));
     const presets = element('section', undefined, 'vi-card');
     presets.append(element('h3', text('Workspace tools', 'Workspace 工具')),
       element('p', text('Select the products you use. Add the generated configuration in Settings → MCP and sign in there. Each entry keeps its own selected account.',
@@ -70,23 +70,29 @@ export default defineSurfaceExtension(context => {
     presets.append(copy, preview);
 
     const watches = element('section', undefined, 'vi-card');
-    watches.append(element('h3', text('Gmail inbox watch', 'Gmail 收件箱关注')),
-      element('p', text('Authorize the read-only watch separately if you want Gmail events. Paste a Desktop OAuth client JSON from your Google Cloud project with the Gmail API enabled. After authorization, choose the source in Bot → Schedules & Watches.',
-        '需要 Gmail 事件时，可单独授权只读关注。粘贴启用了 Gmail API 的 Google Cloud 项目中下载的桌面 OAuth 客户端 JSON。授权后，在 Bot 的「日程与关注」选择来源。'), 'vi-muted'));
-    const name = element('input'), json = element('textarea'), originalsLabel = element('input');
+    watches.append(element('h3', text('Mail and calendar watches', '邮件和日历关注')),
+      element('p', text('Authorize a read-only watch with a Desktop OAuth client JSON. Enable the Gmail or Calendar API for the source you pick. Then choose the source in Bot → Schedules & Watches.',
+        '使用桌面 OAuth 客户端 JSON 授权只读关注，先在项目中启用对应的 Gmail 或 Calendar API。授权后在 Bot 的「日程与关注」选择来源。'), 'vi-muted'));
+    const name = element('input'), json = element('textarea'), originalsLabel = element('input'), calendarId = element('input');
+    const kind = element('select');
+    for (const [value, title] of [['gmail', text('Gmail inbox', 'Gmail 收件箱')], ['calendar', text('Google Calendar', 'Google 日历')]]) {
+      const option = element('option', title); option.value = value!; kind.append(option);
+    }
     json.spellcheck = false;
     const rows = element('div', undefined, 'vi-list');
     const authView = element('div', undefined, 'vi-card');
     authView.hidden = true;
-    watches.append(label(text('Watch connection name', '关注连接名称'), name), label(text('Desktop OAuth client JSON', '桌面 OAuth 客户端 JSON'), json),
-      label(text('Gmail label for original attachments (optional)', '导入原件的 Gmail 标签（可选）'), originalsLabel),
+    const mailOptions = element('div', undefined, 'vi-form'), calendarOptions = label(text('Calendar ID (defaults to primary)', '日历 ID（默认主日历）'), calendarId);
+    mailOptions.append(label(text('Gmail label for original attachments (optional)', '导入原件的 Gmail 标签（可选）'), originalsLabel),
       element('p', text('Use an existing Gmail label. New inbox mail with that label includes original files; other mail contributes sender and subject only.',
         '填写已有的 Gmail 标签名称。带该标签的新邮件会附上原件，其余邮件只接纳发件人和主题。'), 'vi-muted'));
+    watches.append(label(text('Watch source', '关注来源'), kind), label(text('Watch connection name', '关注连接名称'), name),
+      label(text('Desktop OAuth client JSON', '桌面 OAuth 客户端 JSON'), json), mailOptions, calendarOptions);
 
     async function authScreen(connectionId: string, initial: VarinCredentialAuthorizationState) {
       if (mount.signal.aborted) return;
       authView.hidden = false;
-      authView.replaceChildren(element('h3', text('Authorize the inbox watch', '授权收件箱关注')));
+      authView.replaceChildren(element('h3', text('Authorize the Google watch', '授权 Google 关注')));
       const input = element('input'); input.type = 'url'; input.spellcheck = false;
       const url = external(text('Open Google sign-in', '打开 Google 登录'), '#');
       url.hidden = true;
@@ -100,7 +106,7 @@ export default defineSurfaceExtension(context => {
           input.value = '';
           authView.hidden = true;
           authView.replaceChildren();
-          announce(status, text('Gmail watch connected.', 'Gmail 关注已连接。'));
+          announce(status, text('Google watch connected.', 'Google 关注已连接。'));
           void refresh().catch(error => announce(status, String(error), true));
         } else if (state.status === 'failed') {
           announce(status, state.message ?? text('Google authorization failed.', 'Google 授权失败。'), true);
@@ -146,9 +152,11 @@ export default defineSurfaceExtension(context => {
         const line = element('div', undefined, 'vi-row');
         line.append(element('strong', item.displayName), element('span', item.connected ? text('Connected', '已连接') : text('Authorization needed', '待授权'), 'vi-muted'));
         if (item.connected) {
-          const test = button(text('Check mailbox', '检查邮箱'), () => trigger(mount.signal, status, test, async () => {
-            const value = await host<{ email: string }>('test', item.connectionId);
-            announce(status, text(`Reading ${value.email}`, `可读取 ${value.email}`));
+          const test = button(item.connectionId.startsWith('calendar:') ? text('Check calendar', '检查日历') : text('Check mailbox', '检查邮箱'),
+            () => trigger(mount.signal, status, test, async () => {
+            const value = await host<{ email?: string; calendar?: string }>('test', item.connectionId);
+            const name = value.calendar ?? value.email ?? item.displayName;
+            announce(status, text('Reading ' + name, '可读取 ' + name));
           }));
           const disconnect = button(text('Disconnect', '断开'), () => trigger(mount.signal, status, disconnect, async () => {
             await host('disconnect', item.connectionId); await refresh();
@@ -166,11 +174,19 @@ export default defineSurfaceExtension(context => {
       let client: JsonValue;
       try { client = JSON.parse(json.value) as JsonValue; }
       catch { throw new Error(text('Paste the complete Desktop OAuth client JSON downloaded from Google Cloud.', '请粘贴从 Google Cloud 下载的完整桌面 OAuth 客户端 JSON。')); }
-      const created = await host<{ connectionId: string }>('connect', { client, displayName: name.value, originalsLabel: originalsLabel.value });
-      json.value = name.value = originalsLabel.value = '';
+      const created = await host<{ connectionId: string }>('connect', { client, displayName: name.value, kind: kind.value,
+        originalsLabel: originalsLabel.value, calendar: calendarId.value });
+      json.value = name.value = originalsLabel.value = calendarId.value = '';
       await refresh();
       await authorize(created.connectionId);
     }), true);
+    kind.onchange = () => {
+      const calendar = kind.value === 'calendar';
+      mailOptions.style.display = calendar ? 'none' : '';
+      calendarOptions.style.display = calendar ? '' : 'none';
+      begin.textContent = calendar ? text('Connect a calendar', '连接日历') : text('Connect a mailbox', '连接邮箱');
+    };
+    kind.dispatchEvent(new Event('change'));
     watches.append(begin, rows, authView);
     root.append(presets, watches);
     void refresh().catch(error => { if (!mount.signal.aborted) announce(status, String(error), true); });

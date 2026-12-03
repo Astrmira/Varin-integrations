@@ -1,9 +1,9 @@
 {
   "name": "@astrmira/varin-google-workspace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "Set up Google’s official Workspace MCP connections and watch incoming Gmail messages.",
+  "description": "Set up Google’s official Workspace MCP tools and watch Gmail or Google Calendar changes.",
   "license": "AGPL-3.0-only",
   "files": [
     "dist",

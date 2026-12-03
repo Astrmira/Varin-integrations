@@ -1,0 +1,456 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.caldav",
+  "displayName": "Calendar (CalDAV)",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Discover, query, watch and edit calendars on a CalDAV server.",
+    "repository": "https://github.com/Astrmira/Varin-integrations"
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.caldav.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events",
+      "runtime.tools"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.caldav.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "calendar-events": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "change": {
+                    "enum": [
+                      "upsert",
+                      "deleted"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "calendar-events",
+                "displayName": "CalDAV calendar changes",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calendar": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "change": {
+                      "enum": [
+                        "upsert",
+                        "deleted"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.caldav.accounts",
+        "version": 1,
+        "tool": {
+          "name": "caldav_accounts",
+          "description": "List connected CalDAV accounts.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.caldav.calendars",
+        "version": 1,
+        "tool": {
+          "name": "caldav_calendars",
+          "description": "List available calendars and their IDs.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.caldav.events",
+        "version": 1,
+        "tool": {
+          "name": "caldav_events",
+          "description": "Query events in a date or datetime range. Includes recurring occurrences for scheduling.",
+          "operation": "read",
+          "completion": "result",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "calendar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "string",
+                "minLength": 1
+              },
+              "end": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expand": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "connectionId",
+              "calendar",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.caldav.create_event",
+        "version": 1,
+        "tool": {
+          "name": "caldav_create_event",
+          "description": "Create an event. Use YYYY-MM-DD with an exclusive end date for all-day events, or RFC 3339 timestamps with offsets.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "calendar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "string",
+                "minLength": 1
+              },
+              "end": {
+                "type": "string",
+                "minLength": 1
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionId",
+              "calendar",
+              "title",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.caldav.update_event",
+        "version": 1,
+        "tool": {
+          "name": "caldav_update_event",
+          "description": "Update the specified existing event or series with the version from a fresh query.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "event": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "etag": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "calendar",
+                  "event",
+                  "etag"
+                ],
+                "additionalProperties": false
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "string",
+                "minLength": 1
+              },
+              "end": {
+                "type": "string",
+                "minLength": 1
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.caldav.delete_event",
+        "version": 1,
+        "tool": {
+          "name": "caldav_delete_event",
+          "description": "Delete the specified event or series with the version from a fresh query.",
+          "operation": "effect",
+          "completion": "result",
+          "resultMode": "effect-report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "calendar": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "event": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "etag": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "calendar",
+                  "event",
+                  "etag"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connectionId",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.caldav.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.caldav.settings-page",
+      "entrypoint": "astrmira.caldav.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Calendar (CalDAV)",
+      "data": {
+        "slug": "caldav",
+        "title": "Calendar (CalDAV)",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@astrmira/varin-caldav",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read, watch and edit calendars on a CalDAV server.",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.caldav.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.12.1",
+    "ical.js": "2.2.1"
+  }
+}

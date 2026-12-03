@@ -5,7 +5,10 @@ Official integrations for [Varin](https://github.com/Astrmira/Varin). Each plugi
 | Plugin | What it provides |
 | --- | --- |
 | [Feishu & Lark](plugins/feishu/README.md) | Bot accounts, chat and original-file intake, thread replies, and delivery of selected Varin results. |
-| [Google Workspace](plugins/google-workspace/README.md) | Official Workspace MCP presets, plus a separately authorized Gmail inbox event source. |
+| [Google Workspace](plugins/google-workspace/README.md) | Official Workspace MCP presets, plus separately authorized Gmail and Google Calendar watches. |
+| [Email (IMAP/SMTP)](plugins/mail/README.md) | Existing mail accounts, folders and flags, original MIME attachments, drafts, and SMTP delivery. Includes an iCloud Mail preset. |
+| [Calendar (CalDAV)](plugins/caldav/README.md) | Calendar discovery, occurrence queries, versioned editing, and change watches for sync-enabled calendars. |
+| [Microsoft 365](plugins/microsoft-365/README.md) | Outlook mail, original attachments, draft/send reconciliation, and calendar tools and watches through Microsoft Graph. |
 | [Telegram](plugins/telegram/README.md) | Bot API private and group messages, original files, topic routing, and task results in the same chat. |
 | [WeChat](plugins/wechat/README.md) | iLink QR pairing, ClawBot private messages and original files, and replies within the platform’s delivery conditions. |
 | [WeCom](plugins/wecom/README.md) | Intelligent bot long connection, private and group messages, and original-file delivery over the same connection. |
@@ -44,7 +47,7 @@ The compatibility range targets the 0.9.58 Host with the deferred-effect and dur
 
 ## Provider acceptance
 
-`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into isolated local Hosts and uses simulated provider responses. Select `messaging` for Telegram and WeChat, `enterprise` for WeCom, DingTalk and QQ Bot, `overseas` for the seven overseas messaging integrations, or `legacy` for Feishu and Gmail. Set `VARIN_SOURCE` to select another Varin source and build directory.
+`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into isolated local Hosts. Select `messaging` for Telegram and WeChat, `enterprise` for WeCom, DingTalk and QQ Bot, `overseas` for the seven overseas messaging integrations, `legacy` for Feishu and Gmail, or `office` for TLS IMAP/SMTP, Outlook and calendar watches. Set `VARIN_SOURCE` to select another Varin source and build directory.
 
 Test through an installed archive on desktop and mobile. In a Feishu tenant, connect the bot, bind one sender and conversation, send a real file, continue the same task, and return the result to the same conversation. In Google, sign in separately to the selected Workspace endpoints and the optional Gmail watch. Read a mail thread, create a draft, handle an original-operation approval, and observe one new inbox event. Interrupt the connection and repeat a delivery event to exercise recovery and deduplication. A provider response that lacks a delivery receipt remains uncertain.
 

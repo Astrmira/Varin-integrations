@@ -4,18 +4,28 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "engines": { "node": ">=22.19.0" },
-  "workspaces": ["plugins/*"],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "workspaces": [
+    "plugins/*"
+  ],
   "scripts": {
     "link:varin": "node scripts/link-varin.mjs",
     "build": "node scripts/plugins.mjs build",
     "check": "node scripts/plugins.mjs check && tsc --noEmit",
-    "test": "node --import tsx --test \"plugins/**/*.test.ts\"",
+    "test": "node --import tsx --test \"plugins/**/*.test.ts\" \"tests/*.test.mjs\"",
     "test:browser": "node tests/browser.mjs",
     "package": "node scripts/plugins.mjs release"
   },
   "devDependencies": {
+    "@types/html-to-text": "9.0.4",
+    "@types/mailparser": "3.9.0",
     "@types/node": "22.18.13",
+    "@types/nodemailer": "8.0.2",
+    "@types/smtp-server": "3.5.13",
+    "selfsigned": "5.5.0",
+    "smtp-server": "3.21.9",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "ws": "8.23.1"
