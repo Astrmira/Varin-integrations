@@ -6,6 +6,8 @@ Official integrations for [Varin](https://github.com/Astrmira/Varin). Each plugi
 | --- | --- |
 | [Feishu & Lark](plugins/feishu/README.md) | Bot accounts, chat and original-file intake, thread replies, and delivery of selected Varin results. |
 | [Google Workspace](plugins/google-workspace/README.md) | Official Workspace MCP presets, plus a separately authorized Gmail inbox event source. |
+| [Telegram](plugins/telegram/README.md) | Bot API private and group messages, original files, topic routing, and task results in the same chat. |
+| [WeChat](plugins/wechat/README.md) | iLink QR pairing, ClawBot private messages and original files, and replies within the platform’s delivery conditions. |
 
 Install an archive in Settings → Plugins, review the requested capabilities, enable the plugin, then open its settings under Connections. Configure the relevant Bot watch from Schedules & Watches. The selected Varin Host owns credentials, event cursors, task routing and delivery receipts. A phone or browser can configure that same Host.
 
@@ -32,6 +34,8 @@ The compatibility range targets the 0.9.58 Host with the deferred-effect and dur
 
 ## Provider acceptance
 
-`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into an isolated local Host and uses simulated provider responses. Set `VARIN_SOURCE` to select another Varin source and build directory.
+`npm run test:browser` uses the adjacent Varin checkout’s built frontend, Application Host and native kernel, plus its Playwright Chromium. It installs the archives into an isolated local Host and uses simulated provider responses. Use `npm run test:browser -- messaging` for the Telegram and WeChat checks. Set `VARIN_SOURCE` to select another Varin source and build directory.
 
 Test through an installed archive on desktop and mobile. In a Feishu tenant, connect the bot, bind one sender and conversation, send a real file, continue the same task, and return the result to the same conversation. In Google, sign in separately to the selected Workspace endpoints and the optional Gmail watch. Read a mail thread, create a draft, handle an original-operation approval, and observe one new inbox event. Interrupt the connection and repeat a delivery event to exercise recovery and deduplication. A provider response that lacks a delivery receipt remains uncertain.
+
+For Telegram, create a test bot with BotFather and verify a private chat and a group topic, including a file in both directions. For WeChat, pair the owner’s account, complete any verification shown by WeChat, transfer a file both ways, and verify a rejected or expired-context reply leaves the result in the original Varin task.

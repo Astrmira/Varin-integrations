@@ -1,9 +1,12 @@
 // Injected only into the isolated test Application Host and its plugin brokers.
 const { appendFile } = require('node:fs/promises');
+const messagingProvider = require('./messaging-provider-fixture.cjs');
 const realFetch = globalThis.fetch;
 let mailAt;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  const messaging = await messagingProvider(url, init);
+  if (messaging) return messaging;
   if (url.origin === 'https://open.feishu.cn' || url.origin === 'https://open.larksuite.com') {
     if (url.pathname.endsWith('/tenant_access_token/internal')) {
       const body = JSON.parse(init.body);

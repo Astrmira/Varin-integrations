@@ -1,0 +1,28 @@
+{
+  "name": "@astrmira/varin-telegram",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Send tasks and original files to Varin from a Telegram bot, and get results in the same chat or topic.",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.telegram.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

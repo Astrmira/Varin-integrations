@@ -1,11 +1,8 @@
-import type { VarinDeferredAttachmentPage, VarinDeferredEffectPart, VarinDeferredMediaChunk, VarinToolEffectReport } from '@varin/extension-sdk';
+import type { VarinDeferredEffectPart, VarinToolEffectReport } from '@varin/extension-sdk';
 import type { JsonObject } from '@varin/extension-contract';
+import { fileBytes, mediaBytes, type NativeReads } from '../../../shared/message-delivery.js';
 import { FeishuClient, FeishuError, messageNonce, type Destination } from './provider.js';
 
-type NativeReads = {
-  readAttachment(ref: string, offset?: number): Promise<VarinDeferredAttachmentPage>;
-  readMedia(ref: string, chunkIndex: number): Promise<VarinDeferredMediaChunk>;
-};
 type Message = { type: 'text' | 'file' | 'image'; content: Record<string, unknown> };
 
 function* splitText(text: string) {
@@ -20,31 +17,6 @@ function* splitText(text: string) {
     size += bytes;
   }
   if (current) yield current;
-}
-
-async function fileBytes(ref: string, reads: NativeReads, signal: AbortSignal) {
-  const bytes: Buffer[] = [];
-  let offset = 0;
-  for (;;) {
-    signal.throwIfAborted();
-    const page = await reads.readAttachment(ref, offset);
-    bytes.push(Buffer.from(page.bytesBase64, 'base64'));
-    if (page.eof) return Buffer.concat(bytes);
-    if (page.nextOffset <= offset) throw new Error('Varin could not finish reading the original attachment.');
-    offset = page.nextOffset;
-  }
-}
-
-async function mediaBytes(ref: string, reads: NativeReads, signal: AbortSignal) {
-  const bytes: Buffer[] = [];
-  let index = 0, count: number;
-  do {
-    signal.throwIfAborted();
-    const page = await reads.readMedia(ref, index++);
-    count = page.chunkCount;
-    bytes.push(Buffer.from(page.bytesBase64, 'base64'));
-  } while (index < count);
-  return Buffer.concat(bytes);
 }
 
 async function* messages(parts: VarinDeferredEffectPart[], reads: NativeReads | undefined, client: FeishuClient, signal: AbortSignal): AsyncGenerator<Message> {

@@ -1,0 +1,378 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.wechat",
+  "displayName": "WeChat",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Pair WeChat ClawBot with Varin, receive private messages and original files, and return results in the same conversation.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": [
+      "微信",
+      "WeChat",
+      "iLink",
+      "ClawBot"
+    ]
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.wechat.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events",
+      "runtime.tools",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.wechat.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "begin": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "pairing": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "poll": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "cancel": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "senderId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "WeChat private messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "realtime",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "senderId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.wechat.accounts",
+        "version": 1,
+        "tool": {
+          "name": "wechat_accounts",
+          "description": "List configured WeChat connections and their IDs.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.wechat.send",
+        "version": 1,
+        "tool": {
+          "name": "wechat_send",
+          "description": "Send exact text to WeChat. Use the original event’s replyTarget for a reply.",
+          "completion": "result",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target": {
+                "type": "object",
+                "title": "Original WeChat conversation",
+                "properties": {
+                  "peerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The paired account’s sender ID from the WeChat event."
+                  },
+                  "replyTicket": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Pass the incoming event’s reply ticket as provided. It is required by the original conversation."
+                  }
+                },
+                "required": [
+                  "peerId",
+                  "replyTicket"
+                ],
+                "additionalProperties": false
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "resultMode": "effect-report",
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.wechat.delivery",
+        "version": 1,
+        "tool": {
+          "name": "wechat_deliver",
+          "description": "Return the final answer and selected results to WeChat after this task succeeds. Use the incoming event’s replyTarget.",
+          "completion": "job",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "title": "Original WeChat conversation",
+                "properties": {
+                  "peerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The paired account’s sender ID from the WeChat event."
+                  },
+                  "replyTicket": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Pass the incoming event’s reply ticket as provided. It is required by the original conversation."
+                  }
+                },
+                "required": [
+                  "peerId",
+                  "replyTicket"
+                ],
+                "additionalProperties": false
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional text above the result."
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {
+            "credentials": "required",
+            "includeReply": true,
+            "artifacts": "selected"
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.wechat.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "wechat_deliver_artifacts",
+          "description": "Deliver selected files or history items to WeChat. Supply their references in delivery.artifacts.",
+          "completion": "job",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "title": "Original WeChat conversation",
+                "properties": {
+                  "peerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The paired account’s sender ID from the WeChat event."
+                  },
+                  "replyTicket": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Pass the incoming event’s reply ticket as provided. It is required by the original conversation."
+                  }
+                },
+                "required": [
+                  "peerId",
+                  "replyTicket"
+                ],
+                "additionalProperties": false
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional text above the result."
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {
+            "credentials": "required",
+            "includeReply": false,
+            "artifacts": "selected"
+          },
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.wechat.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.wechat.settings-page",
+      "entrypoint": "astrmira.wechat.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "WeChat",
+      "data": {
+        "slug": "wechat",
+        "title": "WeChat",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

@@ -19,5 +19,6 @@
 .vi-row input:not([type=checkbox]) { width: auto; flex: 1 1 12rem; }
 .vi-status { font-size: .875rem; overflow-wrap: anywhere; }
 .vi-error { color: var(--destructive, #b52727); }
+.vi-pairing-code { display: block; width: min(100%, 16rem); height: auto; background: white; border-radius: .4rem; }
 .vi-settings [hidden] { display: none; }
 @media (max-width: 560px) { .vi-form { grid-template-columns: 1fr; } }

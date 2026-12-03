@@ -1,0 +1,35 @@
+{
+  "name": "@astrmira/varin-wechat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pair WeChat ClawBot with Varin, receive private messages and original files, and return results in the same conversation.",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "varin.extension.json",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "varin": {
+    "build": {
+      "entrypoints": {
+        "host": {
+          "source": "src/host.ts"
+        },
+        "astrmira.wechat.settings": {
+          "source": "src/surface.ts"
+        }
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "1.5.6"
+  }
+}

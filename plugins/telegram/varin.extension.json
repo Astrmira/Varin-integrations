@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "id": "astrmira.telegram",
+  "displayName": "Telegram",
+  "version": "0.1.0",
+  "engines": {
+    "varin": ">=0.9.58 <0.10.0"
+  },
+  "metadata": {
+    "description": "Send tasks and original files to Varin from a Telegram bot, and get results in the same chat or topic.",
+    "repository": "https://github.com/Astrmira/Varin-integrations",
+    "keywords": [
+      "Telegram",
+      "Bot",
+      "Messaging"
+    ]
+  },
+  "entrypoints": {
+    "host": {
+      "file": "dist/host.cjs",
+      "mode": "brokered",
+      "activation": [
+        "service-request"
+      ]
+    },
+    "surfaces": [
+      {
+        "id": "astrmira.telegram.settings",
+        "file": "dist/surface.cjs",
+        "mode": "managed",
+        "activation": [
+          "application-startup"
+        ],
+        "supports": [
+          "desktop",
+          "mobile",
+          "web"
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "host": [
+      "extension-storage",
+      "varin.credentials",
+      "varin.events",
+      "runtime.tools",
+      "varin.deferred-effects"
+    ]
+  },
+  "provides": {
+    "services": [
+      {
+        "id": "astrmira.telegram.connection",
+        "version": 1,
+        "contract": {
+          "methods": {
+            "connections": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sourceId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "receive": {
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "connectionId",
+                  "accountId",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": true
+            },
+            "status": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "connect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "disconnect": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "test": {
+              "inputSchema": true,
+              "outputSchema": true
+            },
+            "chat": {
+              "inputSchema": true,
+              "outputSchema": true
+            }
+          },
+          "events": {
+            "received": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "pattern": "^-?[1-9][0-9]*$"
+                  },
+                  "senderId": {
+                    "type": "string",
+                    "pattern": "^-?[1-9][0-9]*$"
+                  },
+                  "chatType": {
+                    "enum": [
+                      "private",
+                      "group",
+                      "supergroup"
+                    ]
+                  },
+                  "topicId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "durable": {
+                "sourceId": "messages",
+                "displayName": "Telegram messages",
+                "connectionsMethod": "connections",
+                "receiveMethod": "receive",
+                "modes": [
+                  "poll"
+                ],
+                "recovery": "history",
+                "credentials": "required",
+                "filterSchema": {
+                  "type": "object",
+                  "properties": {
+                    "chatId": {
+                      "type": "string",
+                      "pattern": "^-?[1-9][0-9]*$"
+                    },
+                    "senderId": {
+                      "type": "string",
+                      "pattern": "^-?[1-9][0-9]*$"
+                    },
+                    "chatType": {
+                      "enum": [
+                        "private",
+                        "group",
+                        "supergroup"
+                      ]
+                    },
+                    "topicId": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "astrmira.telegram.accounts",
+        "version": 1,
+        "tool": {
+          "name": "telegram_accounts",
+          "description": "List configured Telegram connections and their IDs.",
+          "completion": "result",
+          "operation": "read",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.telegram.send",
+        "version": 1,
+        "tool": {
+          "name": "telegram_send",
+          "description": "Send exact text to Telegram. Use the original event’s replyTarget for a reply.",
+          "completion": "result",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "pattern": "^-?[1-9][0-9]*$",
+                    "description": "Telegram chat ID from an incoming event or a known conversation."
+                  },
+                  "messageId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Original message ID when replying to a received task."
+                  },
+                  "topicId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The original forum or private-chat topic ID, when present."
+                  }
+                },
+                "required": [
+                  "chatId"
+                ],
+                "additionalProperties": false
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connectionId",
+              "target",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "resultMode": "effect-report",
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.telegram.delivery",
+        "version": 1,
+        "tool": {
+          "name": "telegram_deliver",
+          "description": "Return the final answer and selected results to Telegram after this task succeeds. Use the incoming event’s replyTarget.",
+          "completion": "job",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "pattern": "^-?[1-9][0-9]*$",
+                    "description": "Telegram chat ID from an incoming event or a known conversation."
+                  },
+                  "messageId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Original message ID when replying to a received task."
+                  },
+                  "topicId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The original forum or private-chat topic ID, when present."
+                  }
+                },
+                "required": [
+                  "chatId"
+                ],
+                "additionalProperties": false
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional text above the result."
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {
+            "credentials": "required",
+            "includeReply": true,
+            "artifacts": "selected"
+          },
+          "outputSchema": true
+        }
+      },
+      {
+        "id": "astrmira.telegram.artifacts",
+        "version": 1,
+        "tool": {
+          "name": "telegram_deliver_artifacts",
+          "description": "Deliver selected files or history items to Telegram. Supply their references in delivery.artifacts.",
+          "completion": "job",
+          "operation": "effect",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "pattern": "^-?[1-9][0-9]*$",
+                    "description": "Telegram chat ID from an incoming event or a known conversation."
+                  },
+                  "messageId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Original message ID when replying to a received task."
+                  },
+                  "topicId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The original forum or private-chat topic ID, when present."
+                  }
+                },
+                "required": [
+                  "chatId"
+                ],
+                "additionalProperties": false
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional text above the result."
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "lifetime": "thread",
+          "resultMode": "effect-report",
+          "afterRun": {
+            "credentials": "required",
+            "includeReply": false,
+            "artifacts": "selected"
+          },
+          "outputSchema": true
+        }
+      }
+    ]
+  },
+  "requires": {
+    "services": [
+      {
+        "id": "astrmira.telegram.connection",
+        "version": 1,
+        "realms": [
+          "surface"
+        ],
+        "binding": "single"
+      }
+    ]
+  },
+  "contributions": [
+    {
+      "id": "astrmira.telegram.settings-page",
+      "entrypoint": "astrmira.telegram.settings",
+      "kind": "settings-page",
+      "contractVersion": 1,
+      "supports": [
+        "desktop",
+        "mobile",
+        "web"
+      ],
+      "title": "Telegram",
+      "data": {
+        "slug": "telegram",
+        "title": "Telegram",
+        "group": "connections",
+        "primary": true
+      }
+    }
+  ]
+}

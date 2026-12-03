@@ -16,6 +16,8 @@ const { stopChildTree } = await import(pathToFileURL(path.join(varin, 'scripts/d
 const harness = await mkdtemp(path.join(tmpdir(), 'varin-integrations-e2e-'));
 const data = path.join(harness, 'data'), workspace = path.join(harness, 'workspace');
 const feishuLog = path.join(harness, 'feishu.jsonl');
+const messagingLog = path.join(harness, 'messaging.jsonl');
+const runLegacy = process.argv[2] !== 'messaging';
 const password = 'local-integrations-fixture';
 const kernelName = process.platform === 'win32' ? 'varin-kernel.exe' : 'varin-kernel';
 const debug = path.join(varin, 'kernel', 'target', 'debug', kernelName);
@@ -37,10 +39,56 @@ try {
     return 'tool_calls';
   });
   provider.respond(later, ({ event }) => event({ content: 'This is the final fixture delivery.' }));
+  const channels = [
+    { slug: 'telegram', caption: 'Fixture Telegram original', target: { chatId: '-99001', messageId: 115, topicId: 15 },
+      filter: { senderId: '81001', chatId: '-99001', topicId: 15 } },
+    { slug: 'wechat', caption: 'Fixture WeChat original', filter: { senderId: 'fixture@im.wechat' } },
+  ];
+  for (const channel of channels) provider.respond(channel.caption, ({ input, event }) => {
+    channel.modelCalls = (channel.modelCalls ?? 0) + 1;
+    const transcript = JSON.stringify(input.messages);
+    assert.doesNotMatch(transcript, /wechat-secret-context|stranger-secret|wechat-fixture-token|74001:fixture-token/);
+    if (input.messages.at(-1)?.role === 'tool' && channel.deliveryRequested) {
+      channel.toolResult = input.messages.at(-1).content;
+      event({ content: `Here is your ${channel.slug} result.` });
+      return;
+    }
+    const file = transcript.match(/\bfile:[A-Za-z0-9_-]+/)?.[0];
+    if (!file && !channel.historyRequested) {
+      channel.historyRequested = true;
+      event({ tool_calls: [{ index: 0, id: `read_${channel.slug}`, type: 'function', function: { name: 'read_thread',
+        arguments: JSON.stringify({ threadId: channel.threadId, branchId: channel.branchId, query: { kind: 'recent', limit: 10 } }),
+      } }] });
+      return 'tool_calls';
+    }
+    const source = input.messages.at(-1);
+    if (!file && source?.role === 'tool' && !channel.fileRequested) {
+      const rows = JSON.parse(String(source.content)).content?.page?.items ?? [];
+      const attachment = rows.flatMap(row => row.attachments ?? []).find(item => item.filename === `fixture-${channel.slug}.csv`);
+      assert.ok(attachment, 'Varin history did not expose the original event attachment.');
+      channel.fileRequested = true;
+      event({ tool_calls: [{ index: 0, id: `file_${channel.slug}`, type: 'function', function: { name: 'file_read',
+        arguments: JSON.stringify({ ref: attachment.ref }),
+      } }] });
+      return 'tool_calls';
+    }
+    if (!file) channel.fileResult = String(source?.content).slice(0, 3000);
+    const ticket = transcript.replaceAll('\\"', '"').match(/"replyTicket"\s*:\s*"([A-Za-z0-9_-]+)"/)?.[1];
+    const target = channel.target ?? { peerId: channel.filter.senderId, replyTicket: ticket };
+    if (channel.slug === 'wechat') assert.ok(ticket, 'Varin did not send the original WeChat reply target to the Bot.');
+    channel.deliveryRequested = true;
+    event({ tool_calls: [{ index: 0, id: `call_${channel.slug}`, type: 'function', function: { name: 'tool_invoke',
+      arguments: JSON.stringify({ name: `${channel.slug}_deliver`,
+        arguments: { input: { target }, delivery: { connection: channel.connectionId, ...(file && { artifacts: [file] }) } },
+      }) } }] });
+    return 'tool_calls';
+  });
   const settings = {
     'models.json': { channels: [{ id: 'fixture', name: 'Local fixture', enabled: true, type: 'openai-compatible', baseUrl: `${provider.url}/v1`,
       authentication: { kind: 'none' }, parameters: {}, models: [{ id: 'fixture-chat', name: 'Fixture Chat', enabled: true, operations: ['chat'] }] }] },
-    'agent-settings.json': { defaultProvider: 'fixture', defaultModel: 'fixture-chat' },
+    'agent-settings.json': { defaultProvider: 'fixture', defaultModel: 'fixture-chat', harness: {
+      permissions: { mode: 'normal', rules: channels.map(channel => ({ tool: `${channel.slug}_deliver`, decision: 'allow' })) },
+    } },
     'settings.json': { autoUpdateChecksEnabled: false, shortcutOverrides: { open_settings: 'mod+comma' },
       projects: [{ id: 'fixture-workspace', label: 'Fixture workspace', path: workspace }] },
   };
@@ -50,7 +98,8 @@ try {
   host = fork(path.join(varin, 'tests/browser/host-child.mjs'), [path.join(varin, 'packages/web/server/index.js')], {
     cwd: workspace, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: process.platform !== 'win32', windowsHide: true,
     env: { ...environment, NODE_OPTIONS: `--require "${preload}"`, GH_CONFIG_DIR: path.join(harness, 'github'),
-      INTEGRATIONS_TEST_FEISHU_LOG: feishuLog, VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
+      INTEGRATIONS_TEST_FEISHU_LOG: feishuLog, INTEGRATIONS_TEST_MESSAGING_LOG: messagingLog,
+      VARIN_DATA_DIR: data, VARIN_WORKSPACE_ROOT: workspace, VARIN_WORKSPACE_LOCKDOWN: 'true', VARIN_UI_PASSWORD: password,
       VARIN_DIST_DIR: path.join(varin, 'artifacts/build/frontend'), VARIN_KERNEL_PATH: kernel },
   });
   for (const stream of [host.stdout, host.stderr]) stream.on('data', chunk => log.push(String(chunk)));
@@ -78,7 +127,7 @@ try {
     return body;
   }
 
-  for (const slug of ['feishu', 'google-workspace']) {
+  for (const slug of [...(runLegacy ? ['feishu', 'google-workspace'] : []), ...channels.map(channel => channel.slug)]) {
     const manifest = JSON.parse(await readFile(path.join(root, 'plugins', slug, 'varin.extension.json'), 'utf8'));
     const publish = path.join(root, 'artifacts', slug, manifest.version);
     const archive = `${manifest.id}-${manifest.version}-any-any.tgz`;
@@ -107,77 +156,151 @@ try {
       throw error;
     }
   }
-  await configuration(page, 'astrmira.feishu');
-  await page.getByLabel('Connection name', { exact: true }).fill('Fixture Feishu');
-  await page.getByLabel('App ID', { exact: true }).fill('fixture-app');
-  await page.getByLabel('App Secret', { exact: true }).fill('fixture-secret');
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(page.getByText('Fixture Feishu', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Show conversations', exact: true }).click();
-  await expect(page.getByLabel('Sample team chat ID')).toHaveValue('oc_fixture');
-
-  await configuration(page, 'astrmira.google-workspace');
-  await page.getByLabel('OAuth Client ID', { exact: true }).fill('fixture.apps.googleusercontent.com');
-  await page.getByRole('button', { name: 'Copy MCP configuration' }).click();
-  const clipboard = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  assert.equal(clipboard.mcpServers['google-gmail'].url, 'https://gmailmcp.googleapis.com/mcp/v1');
-  await page.getByLabel('Watch connection name').fill('Fixture Gmail');
-  await page.getByLabel('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
-  await page.getByLabel('Gmail label for original attachments (optional)').fill('Varin originals');
-  await page.getByRole('button', { name: 'Connect a mailbox' }).click();
-  const link = page.getByRole('link', { name: 'Open Google sign-in' });
-  await expect(link).toBeVisible();
-  const authorize = new URL(await link.getAttribute('href'));
-  const callback = new URL(authorize.searchParams.get('redirect_uri'));
-  callback.searchParams.set('state', authorize.searchParams.get('state'));
-  callback.searchParams.set('code', 'fixture-code');
-  await page.getByLabel('Callback address').fill(callback.href);
-  await page.getByRole('button', { name: 'Finish authorization' }).click();
-  await page.getByRole('button', { name: 'Check mailbox' }).click();
-  await expect(page.getByText('Reading fixture@example.test', { exact: true })).toBeVisible();
-
   async function nativePost(path, data) {
     const response = await page.request.post(url + path, { data, headers: { Origin: url } });
     const body = await response.json();
     assert.ok(response.ok(), `${path}: ${response.status()} ${JSON.stringify(body)}`);
     return body;
   }
-  const { bot } = await nativePost('/api/harness/bots', { name: 'Integration fixture Bot' });
-  const { entry } = await nativePost(`/api/harness/bots/${bot.id}/entry`, {});
-  const arrange = (method, extra = {}) => nativePost(`/api/threads/followup/${method}`, { ...entry, ...extra });
-  const sources = await arrange('event-sources');
-  const mailbox = sources.find(item => item.extensionId === 'astrmira.google-workspace' && item.sourceId === 'gmail-inbox').connections.find(item => item.available);
-  const watch = await arrange('arrangement/put', { arrangement: { key: 'fixture-gmail-watch', botId: bot.id,
-    threadId: entry.threadId, branchId: entry.branchId, name: 'Fixture inbox', instruction: 'Read the new Gmail message.',
-    source: { extensionId: 'astrmira.google-workspace', sourceId: 'gmail-inbox', connectionId: mailbox.connectionId, accountId: mailbox.accountId },
-    filter: { sender: 'customer@example.test' }, timing: { kind: 'immediate' },
-  } });
+  async function createWatch(extensionId, sourceId, { filter, name, instruction, repeat }) {
+    const { bot } = await nativePost('/api/harness/bots', { name });
+    const { entry } = await nativePost(`/api/harness/bots/${bot.id}/entry`, {});
+    const arrange = (method, extra = {}) => nativePost(`/api/threads/followup/${method}`, { ...entry, ...extra });
+    const sources = await arrange('event-sources');
+    const connection = sources.find(item => item.extensionId === extensionId && item.sourceId === sourceId)?.connections.find(item => item.available);
+    assert.ok(connection, `No available ${extensionId}/${sourceId} connection.`);
+    return { entry, arrange, connection, put: () => arrange('arrangement/put', { arrangement: { key: `watch-${sourceId}-${bot.id}`, botId: bot.id,
+      threadId: entry.threadId, branchId: entry.branchId, name, instruction, repeat,
+      source: { extensionId, sourceId, connectionId: connection.connectionId, accountId: connection.accountId }, filter, timing: { kind: 'immediate' },
+    } }) };
+  }
+  async function occurrence(arrange, watch) {
+    const first = (await arrange('occurrences', { followupId: watch.id })).occurrences[0];
+    return first ? await arrange('occurrence', { followupId: watch.id, occurrenceId: first.id }) : null;
+  }
+  const readLog = file => readFile(file, 'utf8').then(raw => raw.trim().split('\n').filter(Boolean).map(line => JSON.parse(line)),
+    error => error.code === 'ENOENT' ? [] : Promise.reject(error));
 
-  await page.getByRole('tablist', { name: 'Main navigation' }).getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(editor).toBeVisible({ timeout: 15_000 });
-  const send = async text => { await editor.fill(text); await page.getByRole('button', { name: 'Send message', exact: true }).click(); };
-  await send(prompt);
-  await page.getByRole('button', { name: 'Save rule', exact: true }).click();
-  await expect(page.getByText('Fixture rule saved.', { exact: true })).toBeVisible();
-  const deliveries = () => readFile(feishuLog, 'utf8').then(raw => raw.trim().split('\n').map(JSON.parse), error => error.code === 'ENOENT' ? [] : Promise.reject(error));
-  assert.equal((await deliveries()).length, 0);
-  await send(later);
-  await expect(page.getByText('This is the final fixture delivery.', { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(deliveries, { timeout: 25_000 }).toMatchObject([{ receive_id: 'oc_fixture', msg_type: 'text', content: '{"text":"This is the final fixture delivery."}' }]);
-  await expect.poll(async () => {
-    const items = await arrange('occurrences', { followupId: watch.id });
-    const occurrence = items.occurrences[0];
-    return occurrence ? JSON.stringify(await arrange('occurrence', { followupId: watch.id, occurrenceId: occurrence.id })) : '';
-  }, { timeout: 80_000, intervals: [500, 2_000, 5_000] }).toContain('requested-original.csv');
-  await page.keyboard.press('ControlOrMeta+Comma');
-  await configuration(page, 'astrmira.feishu');
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Telegram', exact: true }).click();
+  const botName = page.getByText('@varin_fixture_bot', { exact: true });
+  await expect(async () => {
+    if (await botName.isVisible()) return;
+    const token = page.getByLabel('Bot token', { exact: true });
+    await token.fill('74001:fixture-token');
+    await token.press('Enter');
+    await expect(botName).toBeVisible({ timeout: 2500 });
+  }).toPass({ timeout: 12_000 });
+  await expect(async () => {
+    const chat = page.getByLabel('Telegram chat ID', { exact: true });
+    await chat.fill('-99001');
+    await chat.press('Enter');
+    await expect(page.getByText('Fixture forum (-99001)')).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 10_000 });
+
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'WeChat', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByLabel('App ID', { exact: true })).toBeVisible();
-  assert.ok(await page.getByLabel('App ID', { exact: true }).evaluate(field => {
-    const rect = field.getBoundingClientRect();
-    return rect.left >= 0 && rect.right <= window.innerWidth;
-  }), 'The settings form fits a phone-width browser.');
-  console.log('Installed both official archives, delivered a later task through Feishu and committed a Gmail event to a native Bot watch.');
+  await expect(page.getByRole('button', { name: 'Back to Settings' })).toBeVisible();
+  await expect(page.getByText('Pair your account to receive messages.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Show pairing code' }).click();
+  const qr = page.getByRole('img', { name: 'WeChat pairing QR code' });
+  await expect(qr).toBeVisible();
+  await expect.poll(() => qr.evaluate(img => img.naturalWidth > 0 && img.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+  const pin = page.getByLabel('Code shown in WeChat', { exact: true });
+  await expect(pin).toBeFocused();
+  await pin.fill('135790');
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await expect(page.getByText('Paired', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+
+  for (const channel of channels) {
+    const { entry, connection, arrange, put } = await createWatch(`astrmira.${channel.slug}`, 'messages', {
+      name: `Fixture ${channel.slug}`, filter: channel.filter, repeat: 'each',
+      instruction: `${channel.caption}. Return the result and the attached file to the originating conversation.`,
+    });
+    channel.connectionId = connection.connectionId;
+    channel.threadId = entry.threadId;
+    channel.branchId = entry.branchId;
+    const watch = await put();
+    await expect.poll(async () => JSON.stringify(await occurrence(arrange, watch)), { timeout: 18_000 }).toContain(`fixture-${channel.slug}.csv`);
+    const details = JSON.stringify(await occurrence(arrange, watch));
+    assert.doesNotMatch(details, /wechat-secret-context|stranger-message|wechat-fixture-token/);
+    const sent = async () => (await readLog(messagingLog)).filter(item => item.provider === channel.slug);
+    try {
+      await expect.poll(sent, { timeout: 35_000 }).toEqual(expect.arrayContaining(channel.slug === 'telegram' ? [
+        expect.objectContaining({ method: 'acknowledge', offset: 772 }),
+        expect.objectContaining({ method: 'sendMessage', target: '-99001', topic: 15, replyTo: 115, text: 'Here is your telegram result.' }),
+        expect.objectContaining({ method: 'sendDocument', target: '-99001', topic: 15, replyTo: 115, filename: 'fixture-telegram.csv', contents: 'source,amount\ntelegram,19\n' }),
+      ] : [
+        expect.objectContaining({ method: 'acknowledge-replay' }),
+        expect.objectContaining({ method: 'upload', contents: 'source,amount\nwechat,23\n' }),
+        expect.objectContaining({ method: 'sendmessage', target: 'fixture@im.wechat', items: [{ text: 'Here is your wechat result.' }] }),
+        expect.objectContaining({ method: 'sendmessage', target: 'fixture@im.wechat', items: [{ filename: 'fixture-wechat.csv', parameter: 'wechat-upload-receipt' }] }),
+      ]));
+      assert.equal((await arrange('occurrences', { followupId: watch.id })).occurrences.length, 1);
+    } catch (error) {
+      console.error(JSON.stringify({ channel, occurrence: JSON.parse(details) }).slice(0, 10000));
+      throw error;
+    }
+  }
+  console.log('Installed Telegram and WeChat, paired in Settings, received originals in Bot watches, and returned results and original bytes to the same chats.');
+  if (runLegacy) {
+    await configuration(page, 'astrmira.feishu');
+    await page.getByLabel('Connection name', { exact: true }).fill('Fixture Feishu');
+    await page.getByLabel('App ID', { exact: true }).fill('fixture-app');
+    await page.getByLabel('App Secret', { exact: true }).fill('fixture-secret');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByText('Fixture Feishu', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Show conversations', exact: true }).click();
+    await expect(page.getByLabel('Sample team chat ID')).toHaveValue('oc_fixture');
+
+    await configuration(page, 'astrmira.google-workspace');
+    await page.getByLabel('OAuth Client ID', { exact: true }).fill('fixture.apps.googleusercontent.com');
+    await page.getByRole('button', { name: 'Copy MCP configuration' }).click();
+    const clipboard = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+    assert.equal(clipboard.mcpServers['google-gmail'].url, 'https://gmailmcp.googleapis.com/mcp/v1');
+    await page.getByLabel('Watch connection name').fill('Fixture Gmail');
+    await page.getByLabel('Desktop OAuth client JSON').fill(JSON.stringify({ installed: { client_id: 'fixture.apps.googleusercontent.com' } }));
+    await page.getByLabel('Gmail label for original attachments (optional)').fill('Varin originals');
+    await page.getByRole('button', { name: 'Connect a mailbox' }).click();
+    const link = page.getByRole('link', { name: 'Open Google sign-in' });
+    await expect(link).toBeVisible();
+    const authorize = new URL(await link.getAttribute('href'));
+    const callback = new URL(authorize.searchParams.get('redirect_uri'));
+    callback.searchParams.set('state', authorize.searchParams.get('state'));
+    callback.searchParams.set('code', 'fixture-code');
+    await page.getByLabel('Callback address').fill(callback.href);
+    await page.getByRole('button', { name: 'Finish authorization' }).click();
+    await page.getByRole('button', { name: 'Check mailbox' }).click();
+    await expect(page.getByText('Reading fixture@example.test', { exact: true })).toBeVisible();
+
+    const gmail = await createWatch('astrmira.google-workspace', 'gmail-inbox', {
+      name: 'Fixture inbox', filter: { sender: 'customer@example.test' }, instruction: 'Read the new Gmail message.',
+    });
+    const watch = await gmail.put();
+
+    await page.getByRole('tablist', { name: 'Main navigation' }).getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(editor).toBeVisible({ timeout: 15_000 });
+    const send = async text => { await editor.fill(text); await page.getByRole('button', { name: 'Send message', exact: true }).click(); };
+    await send(prompt);
+    await page.getByRole('button', { name: 'Save rule', exact: true }).click();
+    await expect(page.getByText('Fixture rule saved.', { exact: true })).toBeVisible();
+    const deliveries = () => readLog(feishuLog);
+    assert.equal((await deliveries()).length, 0);
+    await send(later);
+    await expect(page.getByText('This is the final fixture delivery.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(deliveries, { timeout: 25_000 }).toMatchObject([{ receive_id: 'oc_fixture', msg_type: 'text', content: '{"text":"This is the final fixture delivery."}' }]);
+    await expect.poll(async () => JSON.stringify(await occurrence(gmail.arrange, watch)), { timeout: 80_000, intervals: [500, 2_000, 5_000] }).toContain('requested-original.csv');
+    await page.keyboard.press('ControlOrMeta+Comma');
+    await configuration(page, 'astrmira.feishu');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByLabel('App ID', { exact: true })).toBeVisible();
+    assert.ok(await page.getByLabel('App ID', { exact: true }).evaluate(field => {
+      const rect = field.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= window.innerWidth;
+    }), 'The settings form fits a phone-width browser.');
+    console.log('Installed both official archives, delivered a later task through Feishu and committed a Gmail event to a native Bot watch.');
+  }
 } catch (error) {
   console.error(log.join(''));
   if (page) console.error((await page.locator('body').ariaSnapshot().catch(() => '')).slice(0, 8_000));
